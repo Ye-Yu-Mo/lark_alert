@@ -208,10 +208,19 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 **POST /v1/text**
 
 ```json
-{"text": "deploy finished: v1.2.3", "idempotency_key": "deploy-2026-12-09", "channel": "default"}
+{
+  "text": "deploy finished: v1.2.3",
+  "service": "deploy",
+  "node": "leaf",
+  "level": "info",
+  "idempotency_key": "deploy-2026-12-09",
+  "channel": "default"
+}
 ```
 
 - `text` 1–4000 字符，保留换行；空串 → 400。
+- `service` / `node` / `level` 均为**可选审计元数据**：不改变 text 消息外观（text 没有颜色/模板），
+  只写入审计 JSONL 并参与幂等作用域；`level` 仍只接受五个枚举值，缺省 `info`。
 
 **POST /v1/raw-card**（`allow_raw_card=true` 才启用）
 

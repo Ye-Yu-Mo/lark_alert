@@ -20,6 +20,8 @@
 - **影响文件**：
   - `Cargo.toml`
   - `Cargo.lock`
+  - `pyproject.toml`
+  - `uv.lock`
   - `src/lib.rs`
   - `src/api.rs`
   - `src/templates.rs`
@@ -41,7 +43,8 @@
 ### T1 冻结 HTTP 契约类型
 
 - **做什么**：
-  1. 新增 `src/api.rs`：`CardRequest`、`TextRequest`、`RawCardRequest`、`ApiResponse`、
+  1. 新增 `src/api.rs`：`CardRequest`、`TextRequest`（`text` + 可选 `service`/`node`/`level`/
+     `idempotency_key`/`channel`，前三者只作审计元数据）、`RawCardRequest`、`ApiResponse`、
      `ApiError`、`ErrorCode`（serde + 显式字段校验）。未知字段一律拒绝（`deny_unknown_fields`），
      防止拼写错误静默丢字段。
   2. 错误码枚举与 HTTP status 映射严格按 PLAN §7.4；错误体包含 `code/message/field?`。
@@ -82,6 +85,8 @@
      - 默认先 POST 到 `--endpoint`（默认 `http://127.0.0.1:18888`）；
        连接失败/429/5xx 且未 `--no-fallback` → 直发，stderr 一行 `fallback=direct`。
      - `health` 只探测 `/healthz`，服务不可达 → exit 6。
+     - `text` 的 `--service`/`--node`/`--level` 仅作审计元数据，不改变 text 消息外观；
+       `level` 缺省 `info`，只接受五个枚举值。
      - `--json` 结果：`{"ok":true,"mode":"http|direct","request_id":"…","template":"alert"}`；
        诊断写 stderr。退出码严格按 PLAN §7.5。
      - 任何输出不得包含 webhook/secret/token；错误信息只给主机与状态码。
