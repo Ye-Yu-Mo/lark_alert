@@ -39,3 +39,9 @@ jobs:
 
       - name: 测试
         run: cargo test --locked
+
+      - name: 静态检查（cli+service）
+        run: cargo clippy --all-targets --locked --features "cli service" -- -D warnings
+
+      - name: 测试（cli+service）
+        run: cargo test --locked --features "cli service"

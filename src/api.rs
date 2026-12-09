@@ -331,6 +331,9 @@ pub struct ApiError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    /// Feishu business code, present for `upstream_business_error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feishu_code: Option<i64>,
 }
 
 impl ApiError {
@@ -339,6 +342,7 @@ impl ApiError {
             code,
             message: message.into(),
             field: None,
+            feishu_code: None,
         }
     }
 
@@ -351,7 +355,13 @@ impl ApiError {
             code,
             message: message.into(),
             field: Some(field.into()),
+            feishu_code: None,
         }
+    }
+
+    pub fn with_feishu_code(mut self, feishu_code: i64) -> Self {
+        self.feishu_code = Some(feishu_code);
+        self
     }
 
     pub fn invalid_request(message: impl Into<String>, field: impl Into<String>) -> Self {
@@ -394,8 +404,9 @@ impl std::error::Error for ApiError {}
 pub struct ApiResponse {
     pub ok: bool,
     pub request_id: String,
+    /// `alert` / `simple` / `report` / `text` / `raw`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub template: Option<TemplateName>,
+    pub template: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deduplicated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -403,11 +414,11 @@ pub struct ApiResponse {
 }
 
 impl ApiResponse {
-    pub fn success(request_id: impl Into<String>, template: TemplateName) -> Self {
+    pub fn success(request_id: impl Into<String>, template: impl Into<String>) -> Self {
         Self {
             ok: true,
             request_id: request_id.into(),
-            template: Some(template),
+            template: Some(template.into()),
             deduplicated: None,
             error: None,
         }
@@ -598,6 +609,7 @@ pub fn parse_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
             code,
             message,
             field,
+            feishu_code: None,
         }
     })
 }
@@ -651,6 +663,7 @@ pub fn error_from_serde(err: &serde_json::Error, root: Option<&str>) -> ApiError
         code,
         message,
         field,
+        feishu_code: None,
     }
 }
 

@@ -62,14 +62,16 @@
 
 ### POST /v1/raw-card
 
-仅 `allow_raw_card = true` 时启用。
+仅 `allow_raw_card = true` 时启用；关闭时返回 403 `forbidden`。
 
 ```json
 {"card": {"schema": "2.0", "header": {}, "body": {"elements": []}}, "idempotency_key": "…"}
 ```
 
-- 仅允许元素 `div` / `note` / `hr` / `markdown`；拒绝 `button` / `action` / `image` / `open_url`。
-- `header.template` 只允许 `blue|green|orange|red|carmine`；超限 400 `raw_card_invalid`。
+- 要求 `card.schema == "2.0"`、`card.header.template ∈ {blue, green, orange, red, carmine}`。
+- 递归白名单：`tag ∈ {div, note, hr, markdown, plain_text, lark_md}`；
+  拒绝 `button` / `action` / `image` / `img` / `open_url` / `url` / `href`；超限 400 `raw_card_invalid`。
+- 通过后包成 `{"msg_type":"interactive","card": …}` 发送。
 
 ### GET /healthz
 
@@ -113,11 +115,21 @@
 {"ok": false, "request_id": "…", "error": {"code": "invalid_request", "message": "fields.markdown is required", "field": "fields.markdown"}}
 ```
 
-成功体：
+飞书业务错误额外带 `feishu_code`：
+
+```json
+{"ok": false, "request_id": "…", "error": {"code": "upstream_business_error", "message": "feishu business error 11232: frequency limited", "feishu_code": 11232}}
+```
+
+成功体（`template` 为 `alert` / `simple` / `report` / `text` / `raw`）：
 
 ```json
 {"ok": true, "request_id": "…", "template": "alert", "deduplicated": false}
 ```
+
+- 429 `rate_limited` 带 `Retry-After`（秒，向上取整）。
+- 503 `busy` 带 `Retry-After: 1`；503 `stopped` 不带。
+- 所有响应都带 `X-Request-Id`；请求里的合法值会被原样回传，否则服务端生成 32 位 hex。
 
 ## 4. CLI `lark-alert`
 
@@ -156,25 +168,35 @@ lark-alert health [--endpoint ...] [--config ...] [--json]
 | 6 | 发送失败（含 `--no-fallback` 时服务不可达） |
 | 7 | 服务处于 STOP（503 `stopped`，不降级） |
 
-## 5. 限频、去重、审计（M2 实现，M1 冻结语义）
+## 5. 限频、去重、审计（M2 已实现）
 
-- **限频**：每 token 与全局两级令牌桶；`idempotency_key` 重放不消耗额度；超限 429 +
-  `Retry-After`。
-- **去重**：按 token 作用域 + `idempotency_key`，默认 TTL 600s；只缓存成功；重放返回
-  `deduplicated=true` 与原 `request_id`，不重复发送。进程重启丢失去重表（本地服务可接受）。
-- **审计 JSONL**：按 UTC 日切、0600、保留 14 天。字段：
+- **处理顺序**：鉴权 → STOP → 读 body/解析/校验 → 去重 → 限频 → 入队 → 发送。
+  非法请求不消耗限频；重放不发送、不消耗额度。
+- **限频**：每 token（`name`，回环为 `loopback`）与全局两级令牌桶；默认每 token 20/min、
+  burst 5，全局 60/min、burst 10；超限 429 + `Retry-After`；`/healthz` 豁免。
+- **去重**：作用域 = token 身份 + `idempotency_key`，默认 TTL 600s；只缓存成功；重放返回
+  200 `deduplicated=true` 与原 `request_id`。可选内容指纹（`content_window_secs > 0`）。
+  发送开始前先占位：同 key/同指纹的并发请求只能有一个发送，另一个立即 503 `busy`
+  （`Retry-After: 1`，可重试后拿到 replay）；失败/超时释放占位。
+  进程重启丢失去重表（本地服务可接受）。
+- **发送队列**：`max_in_flight` 个并发阻塞发送 + `queue_depth` 有界队列；满 → 503 `busy`；
+  `total_deadline_secs` 超时 → 504（发送可能仍在后台完成，at-least-once）。
+- **审计 JSONL**：按 UTC 日切、0600、目录 700、保留 `retain_days` 天。字段：
   `ts, request_id, source_ip, token, endpoint, template, service, node, level,
   idempotency_key, deduplicated, outcome, http_status, feishu_code, attempts, latency_ms,
-  content_sha256, content_bytes`。
-- 审计默认不记正文，**永不记** webhook URL、secret、Bearer token；写审计失败只记 stderr +
-  计数器，不阻断发送。
-- **热更新**：配置 mtime 变化或 SIGHUP 重载；解析/校验失败保留旧值，审计一条
-  `config_reload_failed`（不含 secret）。
+  content_sha256, content_bytes`（`include_content=true` 时另有 `content`；
+  `config_reload_failed` 另有 `error`）。
+- 审计默认不记正文，**永不记** webhook URL、secret、Bearer token；写审计失败只记 stderr，
+  不阻断发送。
+- **热更新**：配置 mtime 变化或 SIGHUP 重载；解析/权限/语义失败保留旧值，进程不退出，
+  审计一条 `config_reload_failed`（不含 secret），`healthz.config.reload_ok=false`。
+  `bind` 不可热更新（需重启）。
 
-配置字段与示例见 [`config.md`](./config.md)。
+配置字段与示例见 [`config.md`](./config.md)，运维操作见 [`operations.md`](./operations.md)。
 
 ## 6. 版本与兼容
 
-- M1 新增 `api` / `templates` 模块与 `cli` feature；库默认构建、现有卡片 JSON、Python
-  绑定不变。
-- `axum` / `tokio` 只在 M2 的 `service` feature 中出现，不进入默认/Python 构建。
+- M1 新增 `api` / `templates` 模块与 `cli` feature；M2 新增 `service` feature 与
+  `lark-alertd` 二进制；库默认构建、现有卡片 JSON、Python 绑定不变。
+- 默认构建/Python wheel 不编译 `axum` / `tokio`；它们只在 `service` feature 下引入。
+- 版本保持 `0.3.0`，M3 完成后再统一发布。

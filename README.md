@@ -149,18 +149,40 @@ secret = ""
 模板与字段见 [`docs/templates.md`](docs/templates.md)，完整配置见
 [`docs/config.md`](docs/config.md)。
 
-## 本地服务（M2，尚未实现）
+## 本地服务 `lark-alertd`（feature `service`）
 
-0.3.0 冻结了 HTTP 契约 `lark-alert-http-v1`（`POST /v1/card`、`POST /v1/text`、
-`GET /healthz`），`lark-alertd` 常驻服务在 M2 实现（feature `service`，不进入默认/Python
-构建）。契约见 [`docs/http-api.md`](docs/http-api.md)。
+常驻服务实现 `POST /v1/card`、`POST /v1/text`、`POST /v1/raw-card`、`GET /healthz`，
+统一处理鉴权、幂等/去重、两级限频、有界发送队列、审计与热更新。`axum`/`tokio` 只在
+`service` feature 下编译，不进入默认库或 Python wheel。
+
+```bash
+cargo build --locked --features service --bin lark-alertd
+
+./target/debug/lark-alertd --config ~/.config/lark-alert/config.toml
+
+curl -s 127.0.0.1:18888/healthz | jq .
+curl -s -X POST 127.0.0.1:18888/v1/text \
+  -H 'content-type: application/json' \
+  -d '{"text":"m2 smoke","service":"lark_alert","node":"dev","level":"info"}'
+
+lark-alert --endpoint http://127.0.0.1:18888 text "via cli" --json
+```
+
+- 默认只监听回环；跨机需 `allow_lan = true` + Bearer token。
+- 配置 600、目录 700；`STOP` 文件存在时发送端点返回 503，`/healthz` 只报告。
+- 审计 JSONL 默认不记正文，永不记 webhook/secret/token；热更新失败保留旧配置并告警。
+- 停掉 daemon 后 CLI 仍可降级直发；部署单元（systemd/launchd）在 M3。
+
+详见 [`docs/http-api.md`](docs/http-api.md)、[`docs/config.md`](docs/config.md)、
+[`docs/operations.md`](docs/operations.md)。
 
 ## 开发与测试
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-features
+cargo fmt --all -- --check
+cargo clippy --all-targets --features "cli service" -- -D warnings
+cargo test --features "cli service"
+cargo test --locked                       # 默认 features 回归（不编译 axum/tokio）
 uv run maturin develop
 uv run pytest -q
 ```
@@ -171,6 +193,7 @@ uv run pytest -q
 - [HTTP 契约 `lark-alert-http-v1`](./docs/http-api.md)
 - [卡片模板与样例](./docs/templates.md)
 - [配置文件与权限](./docs/config.md)
+- [服务运维手册](./docs/operations.md)
 - [变更记录](./CHANGELOG.md)
 
 ## License

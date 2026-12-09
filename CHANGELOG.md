@@ -37,6 +37,27 @@
 - 测试：`tests/templates_test.rs`（文档样例即断言源）、`tests/cli_test.rs`（内置 mock
   webhook / mock 服务，覆盖降级、退出码与脱敏）。
 
+### Added（M2：本地服务）
+
+- **`lark-alertd`（feature `service`，axum/tokio）**：`POST /v1/card`、`POST /v1/text`、
+  `POST /v1/raw-card`、`GET /healthz`；JSON 错误体与 `X-Request-Id` 全链路一致。
+- **共享配置 `src/config.rs`**：CLI 与 daemon 共用完整 TOML 模型（逐层 `deny_unknown_fields`）、
+  600/700 权限、私网 bind 校验、token 唯一性、`~` 展开。
+- **鉴权与 STOP**：回环默认免 token，非回环必须 `allow_lan` + Bearer token（常量时间比较）；
+  STOP 文件优先于解析/限频/发送。
+- **去重与两级限频**：`idempotency_key`（作用域 = token 身份）只缓存成功，重放返回原
+  `request_id`；可选内容指纹；每 token + 全局令牌桶，429 + `Retry-After`。
+- **有界发送队列**：`max_in_flight` 并发 + `queue_depth` 队列，满 503 `busy`；
+  `total_deadline_secs` 超时 504（at-least-once）。
+- **审计 JSONL**：UTC 日切、目录 700/文件 600、保留 14 天；默认不记正文，
+  永不记 webhook/secret/token；写失败不阻断发送。
+- **热更新（D25）**：mtime 或 SIGHUP 重载；失败保留旧配置、审计 `config_reload_failed`、
+  `healthz.config.reload_ok=false`。
+- **受限 raw card**：`allow_raw_card` 默认关闭；只允许 `div/note/hr/markdown/plain_text/lark_md`。
+- `LarkAlert::send_with_stats` 返回 `SendStats { attempts, elapsed_ms }`；`send` 语义不变。
+- 文档：`docs/operations.md`；`http-api.md` / `config.md` 定稿；CI 增加
+  `--features "cli service"` 的 test/clippy。
+
 ### Changed
 
 - 版本升到 `0.3.0`（Python 与 Rust 对齐）。

@@ -26,6 +26,15 @@ const FEISHU_RATE_LIMIT_CODE: i64 = 11232;
 const RATE_LIMIT_BASE_BACKOFF_MS: u64 = 1_000;
 const RATE_LIMIT_MAX_BACKOFF_MS: u64 = 10_000;
 
+/// Statistics for one send call, including retries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendStats {
+    /// Number of HTTP attempts actually made (1 when the first try succeeds).
+    pub attempts: u32,
+    /// Wall-clock time spent, including backoff sleeps.
+    pub elapsed_ms: u64,
+}
+
 /// A Feishu custom bot webhook client.
 ///
 /// The client owns a `ureq::Agent`, so connections are pooled and reused across
@@ -88,11 +97,23 @@ impl LarkAlert {
     }
 
     pub fn send<T: Serialize>(&self, message: &T) -> Result<(), LarkAlertError> {
+        self.send_with_stats(message).map(|_| ())
+    }
+
+    /// Send a message and report how many attempts were made and how long it
+    /// took. `send` is a thin wrapper over this method.
+    pub fn send_with_stats<T: Serialize>(&self, message: &T) -> Result<SendStats, LarkAlertError> {
         let body = self.build_body(message)?;
+        let started = std::time::Instant::now();
 
         for attempt in 0..=self.max_retries {
             match self.send_once(&body) {
-                Ok(()) => return Ok(()),
+                Ok(()) => {
+                    return Ok(SendStats {
+                        attempts: attempt.saturating_add(1),
+                        elapsed_ms: started.elapsed().as_millis() as u64,
+                    });
+                }
                 Err(err) => {
                     if !err.is_retryable() || attempt == self.max_retries {
                         return Err(if attempt == self.max_retries && err.is_retryable() {

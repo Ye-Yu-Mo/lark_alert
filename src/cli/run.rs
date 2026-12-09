@@ -11,21 +11,20 @@
 //! being dropped. `--no-fallback` turns that into exit code 6.
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Parser;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
 use super::args::{CardArgs, Cli, Command, TextArgs};
 use crate::api::{
-    ApiError, ApiResponse, CardFields, CardRequest, ErrorCode, FieldInput, MAX_BODY_BYTES,
-    TextRequest, new_request_id,
+    ApiError, ApiResponse, CardFields, CardRequest, ErrorCode, FieldInput, TextRequest,
+    new_request_id,
 };
 use crate::client::LarkAlert;
+use crate::config::Config;
 use crate::error::LarkAlertError;
 use crate::templates::{render_card, render_text};
 
@@ -81,7 +80,7 @@ pub fn run() -> i32 {
     }
 }
 
-fn run_text(cli: &Cli, config: Option<&FileConfig>, endpoint: &str, args: &TextArgs) -> i32 {
+fn run_text(cli: &Cli, config: Option<&Config>, endpoint: &str, args: &TextArgs) -> i32 {
     let request = TextRequest {
         text: args.text.clone(),
         service: args.service.clone(),
@@ -118,7 +117,7 @@ fn run_text(cli: &Cli, config: Option<&FileConfig>, endpoint: &str, args: &TextA
     )
 }
 
-fn run_card(cli: &Cli, config: Option<&FileConfig>, endpoint: &str, args: &CardArgs) -> i32 {
+fn run_card(cli: &Cli, config: Option<&Config>, endpoint: &str, args: &CardArgs) -> i32 {
     let mut fields: Vec<FieldInput> = args
         .fields
         .iter()
@@ -259,7 +258,7 @@ struct Failure {
 
 fn send(
     cli: &Cli,
-    config: Option<&FileConfig>,
+    config: Option<&Config>,
     endpoint: &str,
     path: &str,
     http_body: &Value,
@@ -340,7 +339,7 @@ fn send(
 /// Fall back to a direct send, or return `None` when fallback is not allowed.
 fn maybe_fallback(
     cli: &Cli,
-    config: Option<&FileConfig>,
+    config: Option<&Config>,
     direct_body: &Value,
     template: &'static str,
     request_id: &str,
@@ -358,12 +357,15 @@ fn maybe_fallback(
 }
 
 fn direct_send(
-    config: Option<&FileConfig>,
+    config: Option<&Config>,
     body: &Value,
     template: &'static str,
     request_id: String,
 ) -> Result<Sent, Failure> {
-    let Some(webhook_url) = config.and_then(|config| config.webhook_url.as_deref()) else {
+    let Some(webhook_url) = config
+        .map(|config| config.webhook_url.as_str())
+        .filter(|url| !url.trim().is_empty())
+    else {
         return Err(Failure {
             exit: EXIT_SEND_FAILED,
             code: "no_webhook".to_string(),
@@ -371,14 +373,6 @@ fn direct_send(
             field: None,
         });
     };
-    if webhook_url.trim().is_empty() {
-        return Err(Failure {
-            exit: EXIT_SEND_FAILED,
-            code: "no_webhook".to_string(),
-            message: "webhook_url is empty; cannot send directly".to_string(),
-            field: None,
-        });
-    }
 
     let alert = match LarkAlert::new(webhook_url) {
         Ok(alert) => alert,
@@ -391,9 +385,12 @@ fn direct_send(
             });
         }
     };
-    let alert = match config.and_then(|config| config.secret.as_deref()) {
-        Some(secret) if !secret.is_empty() => alert.with_secret(secret),
-        _ => alert,
+    let alert = match config
+        .map(|config| config.secret.as_str())
+        .filter(|secret| !secret.is_empty())
+    {
+        Some(secret) => alert.with_secret(secret),
+        None => alert,
     };
 
     match alert.send(body) {
@@ -597,14 +594,11 @@ fn endpoint_host(endpoint: &str) -> String {
         .unwrap_or_else(|| "service".to_string())
 }
 
-fn resolve_endpoint(
-    cli_endpoint: Option<&str>,
-    config: Option<&FileConfig>,
-) -> Result<String, String> {
+fn resolve_endpoint(cli_endpoint: Option<&str>, config: Option<&Config>) -> Result<String, String> {
     let raw = match cli_endpoint {
         Some(endpoint) => endpoint.to_string(),
-        None => match config.and_then(|config| config.bind.as_deref()) {
-            Some(bind) => format!("http://{bind}"),
+        None => match config {
+            Some(config) => config.endpoint(),
             None => DEFAULT_ENDPOINT.to_string(),
         },
     };
@@ -623,36 +617,13 @@ fn validate_endpoint(endpoint: &str) -> Result<(), String> {
     }
 }
 
-fn has_webhook(config: Option<&FileConfig>) -> bool {
+fn has_webhook(config: Option<&Config>) -> bool {
     config
-        .and_then(|config| config.webhook_url.as_deref())
-        .map(|url| !url.trim().is_empty())
+        .map(|config| !config.webhook_url.trim().is_empty())
         .unwrap_or(false)
 }
 
-/// The subset of `config.toml` the CLI needs. Unknown keys are rejected so a
-/// typo cannot silently lose `webhook_url`; M2 keys are accepted as opaque
-/// values.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(dead_code)] // M2 keys: parsed so unknown-key rejection stays strict.
-struct FileConfig {
-    bind: Option<String>,
-    webhook_url: Option<String>,
-    secret: Option<String>,
-    allow_lan: Option<bool>,
-    require_token: Option<bool>,
-    tokens: Option<Vec<toml::Value>>,
-    stop_file: Option<String>,
-    max_body_bytes: Option<usize>,
-    allow_raw_card: Option<bool>,
-    dur: Option<toml::Value>,
-    rate_limit: Option<toml::Value>,
-    dedup: Option<toml::Value>,
-    audit: Option<toml::Value>,
-}
-
-fn load_config(explicit: Option<&Path>) -> Result<Option<FileConfig>, String> {
+fn load_config(explicit: Option<&Path>) -> Result<Option<Config>, String> {
     let (path, required) = if let Some(explicit) = explicit {
         (explicit.to_path_buf(), true)
     } else if let Some(from_env) = env::var_os("LARK_ALERT_CONFIG") {
@@ -673,76 +644,8 @@ fn load_config(explicit: Option<&Path>) -> Result<Option<FileConfig>, String> {
         return Ok(None);
     }
 
-    check_config_permissions(&path)?;
-
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read config {}: {error}", path.display()))?;
-    let config: FileConfig = toml::from_str(&text).map_err(|error| {
-        // `Display` for toml errors embeds the offending line, which may hold a
-        // secret. Only the message (no snippet) is safe to print.
-        let message: &str = error.message();
-        format!("invalid config {}: {message}", path.display())
-    })?;
-
-    validate_file_config(&config)?;
-    Ok(Some(config))
-}
-
-fn validate_file_config(config: &FileConfig) -> Result<(), String> {
-    if config.allow_lan == Some(true)
-        && !config
-            .tokens
-            .as_ref()
-            .map(|tokens| !tokens.is_empty())
-            .unwrap_or(false)
-    {
-        return Err("config: allow_lan = true requires at least one token".to_string());
+    match Config::load(&path) {
+        Ok(loaded) => Ok(Some(loaded.config)),
+        Err(error) => Err(error.to_string()),
     }
-    if let Some(webhook_url) = &config.webhook_url {
-        if !webhook_url.trim().is_empty() {
-            validate_endpoint(webhook_url)
-                .map_err(|_| "config: webhook_url must be a valid http(s) URL".to_string())?;
-        }
-    }
-    if let Some(max_body_bytes) = config.max_body_bytes {
-        if max_body_bytes == 0 || max_body_bytes > MAX_BODY_BYTES {
-            return Err(format!(
-                "config: max_body_bytes must be 1..={MAX_BODY_BYTES}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn check_config_permissions(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let metadata = fs::metadata(path)
-        .map_err(|error| format!("cannot stat config {}: {error}", path.display()))?;
-    let mode = metadata.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(format!(
-            "config file {} must be mode 600 (found {mode:o})",
-            path.display()
-        ));
-    }
-
-    if let Some(parent) = path.parent() {
-        if let Ok(metadata) = fs::metadata(parent) {
-            let mode = metadata.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
-                return Err(format!(
-                    "config directory {} must be mode 700 (found {mode:o})",
-                    parent.display()
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn check_config_permissions(_path: &Path) -> Result<(), String> {
-    Ok(())
 }
