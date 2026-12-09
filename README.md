@@ -118,6 +118,43 @@ alert.send_card(card)
 
 更多示例见 [`examples/python_basic.py`](examples/python_basic.py)。
 
+## 命令行（CLI）
+
+`lark-alert` 是可选二进制（feature `cli`），适合 shell、cron、脚本一行发送：
+
+```bash
+cargo build --features cli --bin lark-alert
+
+./target/debug/lark-alert text "deploy finished" \
+  --service deploy --node leaf --level info
+
+./target/debug/lark-alert card --template alert \
+  --service market_data --node leaf --level error \
+  --title "A股日更失败" --markdown "**授权失败**" \
+  --field host=10.0.0.1 --mention ou_xxx
+```
+
+- 默认先 POST 本地服务 `http://127.0.0.1:18888`；服务不可达、429 或 5xx 时，如果配置里有
+  `webhook_url` 且未加 `--no-fallback`，会**降级直发**并在 stderr 打印 `fallback=direct`
+  （503 `stopped` 是人工停机，不降级，退出码 7）。
+- `--direct` 跳过本地服务；`--json` 输出机器可读结果；退出码见
+  [`docs/http-api.md`](docs/http-api.md)。
+- 配置默认 `~/.config/lark-alert/config.toml`（文件 600、目录 700），最小配置：
+
+```toml
+webhook_url = "https://open.feishu.cn/open-apis/bot/v2/hook/…"
+secret = ""
+```
+
+模板与字段见 [`docs/templates.md`](docs/templates.md)，完整配置见
+[`docs/config.md`](docs/config.md)。
+
+## 本地服务（M2，尚未实现）
+
+0.3.0 冻结了 HTTP 契约 `lark-alert-http-v1`（`POST /v1/card`、`POST /v1/text`、
+`GET /healthz`），`lark-alertd` 常驻服务在 M2 实现（feature `service`，不进入默认/Python
+构建）。契约见 [`docs/http-api.md`](docs/http-api.md)。
+
 ## 开发与测试
 
 ```bash
@@ -131,6 +168,9 @@ uv run pytest -q
 ## 文档
 
 - [消息模型与统一样式](./docs/message-schema.md)
+- [HTTP 契约 `lark-alert-http-v1`](./docs/http-api.md)
+- [卡片模板与样例](./docs/templates.md)
+- [配置文件与权限](./docs/config.md)
 - [变更记录](./CHANGELOG.md)
 
 ## License

@@ -16,6 +16,35 @@
 
 ---
 
+## [0.3.0] - 未发布
+
+### Added
+
+- **HTTP 契约 `lark-alert-http-v1`（M1 冻结）**：新增 `src/api.rs`
+  （`CardRequest` / `TextRequest` / `RawCardRequest` / `ApiResponse` / `ApiError` /
+  `ErrorCode` / `HealthResponse`），未知字段拒绝，错误码与 HTTP status 固定映射。
+  `POST /v1/text` 的 `service` / `node` / `level` 为可选审计元数据，不改变文本外观。
+- **模板渲染 `src/templates.rs`**：`alert`（复用 `Card` builder，输出与
+  `Card::to_message()` 一致）/ `simple` / `report`；mention 统一追加到 note，
+  不使用 emoji。
+- **`lark-alert` CLI（feature `cli`）**：`text` / `card` / `health` 子命令；默认 POST
+  本地 `lark-alertd`，服务不可达、429 或 5xx 时降级直发（`--no-fallback` 关闭）；
+  `--direct` 跳过 HTTP；`--json` 输出机器可读结果；退出码 0/2/3/4/5/6/7。
+- 配置读取：`--config` > `LARK_ALERT_CONFIG` > `~/.config/lark-alert/config.toml`；
+  强制文件 600、目录 700。
+- 文档：`docs/http-api.md`、`docs/templates.md`、`docs/config.md`；README 增加命令行与
+  本地服务章节。
+- 测试：`tests/templates_test.rs`（文档样例即断言源）、`tests/cli_test.rs`（内置 mock
+  webhook / mock 服务，覆盖降级、退出码与脱敏）。
+
+### Changed
+
+- 版本升到 `0.3.0`（Python 与 Rust 对齐）。
+- `cli` 是可选 feature，默认构建与 Python wheel 不引入 `clap` / `toml`；库 API、
+  现有消息 JSON 与绑定行为不变。
+
+---
+
 ## [0.2.2] - 2026-09-23
 
 ### Fixed
