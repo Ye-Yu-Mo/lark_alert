@@ -1,0 +1,373 @@
+# PLAN: lark_alert — 本地通知服务（HTTP）与 CLI
+
+> 版本：v0.1　日期：2026-12-09　作者：plan@lark_alert
+> 程序阶段：P4（运维、CD 与退役）　状态：active
+> 事实基准：`lark_alert@f3b057d`（0.2.2）读码；伞仓 `docs/decisions.md` D46（2026-12-09）
+> 契约：本 PLAN §7 `lark-alert-http-v1`（草案，随 M1 冻结）；库 API 0.2.x 不变
+
+## 1. 目标
+
+把 `lark_alert` 从「只有 Rust/Python 库」扩展成「库 + 本地通知服务 + CLI」，让 shell、
+Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
+
+1. **一个本地 HTTP 服务 `lark-alertd`**：默认只监听 `127.0.0.1:18888`，提供
+   `POST /v1/card`、`POST /v1/text`、`GET /healthz`；统一处理模板、鉴权、幂等、去重、
+   限频、重试/退避与审计。
+2. **一个 CLI `lark-alert`**：shell 一行命令即可发 card/text；本地服务不可用时**降级直发**，
+   不把「服务挂了」变成「告警丢了」。
+3. **保留现有库与 PyO3 接口**：Rust/Python 现有用法与语义不变；新能力以可选 feature 叠加，
+   不把 tokio/axum 拖进 Python wheel 的默认构建。
+4. **每台机器本地部署**：leaf / xiaoxin / MacBook Air 各自跑一个 `lark-alertd`，
+   避免中心单点；跨机只走 LAN + Bearer token，不引入公网端口。
+
+## 2. 非目标
+
+- **不做公网服务**：不监听 `0.0.0.0`、不做 TLS 终结、不接公网域名；跨机仅 LAN。
+- **不做 gRPC**（D46 已定）；不做消息队列、持久化队列、多副本一致性。
+- **不做模板编辑器/UI**；模板是代码内置的固定清单（§7.3），新增模板走代码评审。
+- **不做多 webhook 路由**：M1/M2 只支持配置里的单一默认 webhook；`channel` 字段预留，
+  多机器人路由以后另立里程碑。
+- **不改现有 `Card`/`TextMessage`/`PostMessage` 的 JSON 形状与必填校验**；模板层只是构造它们。
+- **不做部署/重启/回滚**：`plan`/`todo` 都不碰远端；上线由 `ops@infra` 走
+  `ops_request → 用户批准 → ops_apply`。
+- **不实现事件合约/交易参数**：本仓与服务只负责「把消息发出去」，不判断该不该发。
+
+## 3. 前置条件与依赖
+
+- 现有库 0.2.2：`LarkAlert` 已具备签名、超时、有限重试、指数退避，以及飞书限流码
+  `11232` 的秒级退避（`src/client.rs`）。服务端重试直接复用它，不另写一套。
+- 现有卡片模型 `Card` 已固定 header 颜色映射与必填上下文（service/node/timestamp/content），
+  模板层只负责把 HTTP 字段映射到 builder（`src/models/card.rs`）。
+- CI 当前只跑 `cargo fmt/clippy/test --locked`，默认 feature；M2 需要把 service feature
+  纳入 CI（见 TODO-M2）。
+- 部署目标机：leaf（Linux/systemd user）、xiaoxin（Linux/systemd user）、
+  MacBook Air（launchd）。细节归 `infra`，本仓只提供单元文件与 runbook 草案。
+- 未决问题：模板初始清单是否够用（§8 Q1）；raw card 是否在 M2 就开放（§8 Q2）。
+
+## 4. 不可违反的约束
+
+1. **默认只绑回环**。`bind` 必须是回环或 RFC1918 私网地址；显式拒绝 `0.0.0.0`/`::` 与公网地址。
+2. **跨机必须 Bearer token**，比较用常量时间；`allow_lan=true` 但没配 token 时拒绝启动。
+3. **配置文件权限必须 600**（目录 700）；权限过宽拒绝启动，不静默降级。
+4. **webhook URL、secret、Bearer token 永不进日志/审计/错误响应**；审计默认只记内容哈希与长度。
+5. **不引入公网入站端口**；不装代理；不改变 VPS 的只读采集角色（CLAUDE.md §6.2）。
+6. **库的默认构建保持轻量**：`cli` / `service` 都是可选 feature；`features = ["python"]`
+   的 Python wheel 不编译 HTTP 服务依赖。
+7. **D25 热更新**：限频、去重窗口、重试、STOP 等运行参数支持热更新（mtime 或 SIGHUP）；
+   非法配置保留旧值并告警，不崩溃、不静默采用半套配置。
+8. **审计写失败不能阻断通知**：记 stderr + 计数器，发送继续。
+9. **降级直发**：CLI 在服务不可达时必须能直发；只有显式 `--no-fallback` 才失败。
+10. **部署边界**：本仓任何里程碑都不 ssh/rsync/systemctl/launchctl 远端机器。
+
+## 5. 里程碑总览
+
+| M | 名称 | 目标 | 验收 | 依赖 |
+|---|---|---|---|---|
+| M1 | 契约、模板与 CLI（直发） | 冻结 HTTP schema/错误码/模板清单；实现模板解析与 `lark-alert` CLI，服务不可用降级直发 | `cargo test --features cli` + mock webhook 实测 + 文档样例一致 | 现有库 0.2.2 |
+| M2 | `lark-alertd` 本地服务 | axum 服务：鉴权、幂等/去重、限频、重试/退避、审计 JSONL、healthz、STOP、热更新、受限 raw card | 集成测试覆盖 200/401/403/413/429/502/503/504 + 审计脱敏 + 热更新 | M1 |
+| M3 | 部署单元与跨机启用 | systemd/launchd 单元、安装/冒烟脚本、runbook、回滚；LAN + token 启用；每台本机自启 | 单元文件 lint + 本机冒烟 + 回滚演练记录；部署交接 ops | M2、ops@infra |
+
+## 6. 里程碑详情
+
+### M1 — 契约、模板与 CLI（直发）
+
+- **背景**：D46 要求 shell 能方便发 card。先冻结外部契约和模板，再让 CLI 可用；服务化（M2）
+  复用同一套请求模型，避免 CLI 和服务各定义一套字段。
+- **目标**：
+  1. 在 `src/api.rs` 定义 HTTP 请求/响应 serde 类型与稳定错误码（不启动服务）。
+  2. 在 `src/templates.rs` 实现模板 `alert` / `simple` / `report`，输出与现有 `Card` 完全一致的 JSON。
+  3. 新增 `lark-alert` CLI：`text` / `card` / `health` 三个子命令；优先走 `--endpoint`
+     （默认 `http://127.0.0.1:18888`），连接失败或 5xx 且未 `--no-fallback` 时用配置里的
+     webhook 直发；`--json` 输出机器可读结果；退出码见 §7.5。
+  4. 文档：`docs/http-api.md`（契约，作为 M2 实现依据）、`docs/templates.md`（模板与样例）、
+     `docs/config.md`（配置文件、权限、最小示例）。
+- **交付物**：`src/api.rs`、`src/templates.rs`、`src/cli/{mod,args,run}.rs`、
+  `src/bin/lark-alert.rs`、`tests/templates_test.rs`、`tests/cli_test.rs`（内置 mock webhook，
+  不引入测试依赖）、`docs/http-api.md`、`docs/templates.md`、`docs/config.md`、README/CHANGELOG 更新。
+- **非目标**：不启动 HTTP 服务；不实现限频/去重（只在文档里定死，M2 实现）；
+  不改现有 `Card` 序列化。
+- **验收标准（可执行）**：
+  - [ ] `cargo test --features cli` 全绿；`cargo clippy --all-targets --features cli -- -D warnings` 无告警。
+  - [ ] `lark-alert text` / `card --template alert|simple|report` 对本地 mock webhook 发送成功，
+        `--json` 输出含 `ok/mode/request_id/template`。
+  - [ ] 模板渲染与 `docs/templates.md` 样例逐字节一致（测试断言 JSON 相等）。
+  - [ ] 缺必填字段 → exit 3，stderr 指明字段（如 `fields.markdown`）；用法错误 → exit 2。
+  - [ ] 服务不可达 → 自动直发，exit 0，stderr 一行 `fallback=direct`；`--no-fallback` → exit 6。
+  - [ ] 任意输出与错误信息中不出现 webhook URL / secret / token（测试用占位 secret 断言 grep 不到）。
+  - [ ] 默认 features 下 `cargo test --locked` 仍绿，Python 构建不受影响。
+- **证据要求**：`cargo test --features cli`、`cargo clippy --all-targets --features cli -- -D warnings`、
+  `cargo fmt --all -- --check`；CLI 对 mock webhook 的实测输出（含直发与降级两条）。
+- **风险 / 回滚**：纯新增模块与二进制，库 API 不变；回滚 = 不发布 0.3.0、删除 `src/bin` 与 feature。
+
+### M2 — `lark-alertd` 本地服务
+
+- **背景**：M1 的 CLI 已能发，但常驻进程（cron 脚本、Python 服务、Rust 服务）需要统一入口，
+  并且需要幂等/去重/限频/审计来防止重复告警与飞书限流。
+- **目标**：
+  1. `src/bin/lark-alertd.rs` + `src/service/*`（axum 0.8 + tokio，feature `service`）：
+     默认 `127.0.0.1:18888`，实现 §7 的全部端点与错误码。
+  2. 鉴权：回环免 token（可配置强制）；非回环必须 Bearer token；token 常量时间比较。
+  3. 幂等/去重：`idempotency_key` 按 token 作用域 + TTL（默认 600s）；只缓存成功；重放返回
+     `deduplicated=true` 与原 `request_id`，不重复发送、不消耗限频额度；可选内容指纹窗口（默认关）。
+  4. 限频：每 token 与全局两级令牌桶；超限 429 + `Retry-After`；`/healthz` 豁免。
+  5. 发送：复用 `LarkAlert` 的重试/退避；有界工作队列（`max_in_flight`，默认 8；队列满 503 busy）；
+     总 deadline 15s。
+  6. 审计 JSONL：按 UTC 日切、0600、保留 14 天；字段见 §7.6；默认不记内容、永不记 webhook/secret/token。
+  7. 配置与热更新：TOML、权限 600；mtime 变化或 SIGHUP 重载；非法配置保留旧值并写一条审计告警；
+     `STOP` 文件存在时发送端点返回 503 `stopped`。
+  8. 受限 raw card（`allow_raw_card=false` 默认关闭）：允许 schema 2.0 的 div/note/hr/markdown，
+     拒绝 button/action/image/url，实体 ≤64KB。
+- **交付物**：`src/service/{mod,config,state,server,auth,dedup,rate_limit,audit,worker}.rs`、
+  `src/bin/lark-alertd.rs`、`tests/service_http_test.rs`、`tests/service_audit_test.rs`、
+  `tests/service_config_test.rs`、`tests/support/mock_feishu.rs`、CI 更新（all-features）、
+  `docs/http-api.md`/`docs/config.md` 定稿、`docs/operations.md`。
+- **非目标**：不做跨机 TLS、不做持久化去重、不做多 webhook、不做 Web UI。
+- **验收标准（可执行）**：
+  - [ ] 回环请求无 token 可发；`allow_lan=true` 时 LAN 请求无 token → 401，错误 token → 401。
+  - [ ] 相同 `idempotency_key` 第二次 → 200 `deduplicated=true`，mock webhook 只收到 1 次。
+  - [ ] 超过 `per_minute` → 429 且带 `Retry-After`；等待窗口后恢复。
+  - [ ] mock 飞书返回 500 / 11232 / 超时：分别验证重试次数、退避与最终 502/504；`attempts` 正确。
+  - [ ] `STOP` 文件存在 → 503 `stopped`；删除后恢复。
+  - [ ] 非法配置热更新：旧值继续生效、审计出现一条 `config_reload_failed`、进程不退出。
+  - [ ] 审计行可解析，默认不含 webhook/secret/token/正文；`include_content=true` 才含哈希与长度之外的正文。
+  - [ ] raw card 默认 403 `raw_card_disabled`；开启后含 button 的卡片 → 400。
+  - [ ] `cargo test --all-features`、`cargo clippy --all-targets --all-features -- -D warnings` 全绿。
+- **证据要求**：上述测试命令 + 一次本地起服务的 curl 矩阵（healthz / card / text / 401 / 429）输出。
+- **风险 / 回滚**：新增 feature 与二进制；库默认构建不变。回滚 = 停 daemon，生产方改回直发/CLI 直发。
+
+### M3 — 部署单元与跨机启用
+
+- **背景**：D46 要求每台需要发通知的机器本地跑 daemon，避免中心故障。M2 只证明服务可用，
+  M3 把它变成可安装、可自启、可回滚的运维对象。
+- **目标**：
+  1. `deploy/systemd/lark-alertd.service`（user unit，`Restart=on-failure`，`ProtectSystem=strict`，
+     `ReadWritePaths` 只给审计目录）。
+  2. `deploy/launchd/com.lark-alert.lark-alertd.plist`（`RunAtLoad` + `KeepAlive`；日志进
+     `~/Library/Logs`，**不放 `~/Documents`**，避开 TCC）。
+  3. `scripts/install.sh`：本机安装二进制到 `~/.local/bin`、建配置目录 700、配置文件 600、
+     安装单元；只操作本机，不做远端。
+  4. `scripts/smoke_http.sh`：curl 冒烟矩阵（healthz/text/card/401/429/STOP），可对任意 endpoint 跑。
+  5. `docs/deploy.md` + `docs/runbook.md`：leaf/xiaoxin/Air 的安装、自启、验证、日志、回滚；
+     回滚 = `systemctl --user disable --now`（或 `launchctl bootout`），生产方继续用 CLI 直发。
+  6. 跨机：`allow_lan=true` + 每台独立 token；只允许私网来源；文档给出两机互调示例。
+- **交付物**：上述单元/脚本/文档；`tests/deploy_units_test.sh`（plutil 校验 plist、systemd 单元
+  关键字段断言；无 systemd 的机器跳过并明示）。
+- **非目标**：不在 M3 里替 ops 部署；不做 Ansible/配置管理平台；不开放公网。
+- **验收标准（可执行）**：
+  - [ ] `scripts/install.sh --dry-run` 在本机输出将执行的动作，不写系统目录；实跑只改 `$HOME`。
+  - [ ] `plutil -lint` 通过；systemd 单元通过 `systemd-analyze verify`（Linux）或字段断言（Mac 跳过）。
+  - [ ] `scripts/smoke_http.sh` 对本机 daemon 全部通过；STOP 用例恢复后能再发。
+  - [ ] 本机 launchd `bootstrap` → `curl /healthz` 200 → `bootout` 的演练有记录（Air 或 Pro）。
+  - [ ] 回滚步骤按 runbook 演练一次：停 daemon 后 CLI 直发仍成功。
+  - [ ] 部署交接 alert 发 `main`：目标机、产物 sha256、验证命令、回滚命令；未做任何远端变更。
+- **证据要求**：脚本输出、plutil/systemd-analyze 输出、本机 launchd 演练记录、交接消息内容。
+- **风险 / 回滚**：单元文件写错会导致开机不自启或反复重启；用 `Restart=on-failure` 与
+  `StartLimitBurst` 限制，runbook 给 `journalctl --user -u lark-alertd` 排查。
+
+## 7. 接口契约（`lark-alert-http-v1`，草案）
+
+> M1 冻结后写入 `docs/http-api.md`；M2 实现必须与此一致，改契约需 plan 更新 PLAN 并通知 main。
+
+### 7.1 传输与鉴权
+
+- HTTP/1.1 + JSON；`Content-Type: application/json`；请求体上限 64 KiB。
+- `Authorization: Bearer <token>`：来源非回环时必需；回环在配置了 `require_token=true` 时也必需。
+- 请求可带 `X-Request-Id`；响应总是返回 `X-Request-Id`（未提供则生成 32 位 hex）。
+- 时间一律 UTC ISO-8601；`timestamp` 缺省由服务端填当前时间。
+
+### 7.2 端点
+
+**POST /v1/card**
+
+```json
+{
+  "template": "alert",
+  "fields": {
+    "service": "market_data",
+    "node": "leaf",
+    "title": "A股日更失败",
+    "markdown": "**授权失败**：沪市未更新",
+    "level": "error",
+    "timestamp": "2026-12-09T09:00:00Z",
+    "summary": "可选一句话",
+    "fields": [{"label": "host", "value": "10.0.0.1", "wide": false}],
+    "mention": ["ou_xxxxxxxx"],
+    "details": "可选详情",
+    "note": "可选脚注"
+  },
+  "idempotency_key": "market-data-daily-2026-12-09",
+  "channel": "default"
+}
+```
+
+- `template`：`alert`（默认）| `simple` | `report`。
+- 必填随模板不同（§7.3）；未知键 → 400，避免拼写错误静默丢字段。
+- `mention` 只接受 `[A-Za-z0-9_-]` 的 user id/open_id，渲染为卡片 note 里的 `<at id="..."></at>`；
+  非法字符 → 400。
+
+**POST /v1/text**
+
+```json
+{"text": "deploy finished: v1.2.3", "idempotency_key": "deploy-2026-12-09", "channel": "default"}
+```
+
+- `text` 1–4000 字符，保留换行；空串 → 400。
+
+**POST /v1/raw-card**（`allow_raw_card=true` 才启用）
+
+```json
+{"card": {"schema": "2.0", "header": {...}, "body": {"elements": [...]}}, "idempotency_key": "..."}
+```
+
+- 仅允许元素 `div` / `note` / `hr` / `markdown`；拒绝 `button`/`action`/`image`/`open_url`；
+  `header.template` 只允许 `blue|green|orange|red|carmine`；超限 → 400。
+
+**GET /healthz**
+
+```json
+{
+  "ok": true,
+  "version": "0.3.0",
+  "uptime_s": 123,
+  "stopped": false,
+  "config": {"loaded_at": "2026-12-09T09:00:00Z", "reload_ok": true},
+  "queue": {"in_flight": 0, "depth": 0},
+  "counters": {"sent": 10, "failed": 1, "rate_limited": 0, "deduplicated": 2}
+}
+```
+
+- 回环免 token；LAN 需 token；不探测飞书，不做 readiness 外呼。
+
+### 7.3 模板清单（`lark-alert-http-v1` 初始集）
+
+| 模板 | 必填 | 可选 | 渲染 |
+|---|---|---|---|
+| `alert` | `service`、`node`、`markdown` | `title`（默认 `Alert`）、`level`（默认 `info`）、`timestamp`（默认 now）、`summary`、`fields`、`mention`、`details`、`note` | 复用 `Card`：header 颜色随 level，正文 markdown，key-value 字段，mention 进 note |
+| `simple` | `markdown` | `title`（默认空）、`level`（默认 `info`）、`mention`、`note` | 单 div + 可选 note；无 service/node 字段，适合进度通知 |
+| `report` | `title`、`markdown` | `level`（默认 `info`）、`fields`、`mention`、`note` | 标题 + 正文 + 宽字段列表，适合日报/摘要 |
+
+- `level` 固定映射：`info=blue`、`success=green`、`warning=orange`、`error=red`、`critical=carmine`。
+- 不使用 emoji；模板渲染结果必须与 `docs/message-schema.md` 的统一卡片样式一致。
+
+### 7.4 错误码（稳定，不再改名）
+
+| HTTP | `error.code` | 触发 | 客户端应 |
+|---|---|---|---|
+| 400 | `invalid_json` | JSON 解析失败 | 修请求 |
+| 400 | `invalid_request` | 字段缺失/类型错/未知键/上限超限 | 修请求 |
+| 400 | `raw_card_invalid` | raw card 元素不在白名单 | 修请求 |
+| 401 | `unauthorized` | 缺 token / token 不匹配 | 加/换 token |
+| 403 | `forbidden` | 非回环来源未启用 LAN / raw card 关闭 | 改配置 |
+| 404 | `not_found` | 路径不存在 | — |
+| 405 | `method_not_allowed` | 方法不对 | — |
+| 413 | `payload_too_large` | body > 64 KiB | 缩小请求 |
+| 429 | `rate_limited` | 触发每 token/全局限频 | 按 `Retry-After` 重试 |
+| 502 | `upstream_error` | 飞书 HTTP/网络失败（重试后） | 稍后重试 |
+| 502 | `upstream_business_error` | 飞书 `code != 0`（含 `feishu_code`） | 检查 webhook/签名 |
+| 503 | `stopped` | STOP 文件存在 | 人工处理 |
+| 503 | `busy` | 工作队列满 | 退避重试 |
+| 504 | `upstream_timeout` | 总 deadline 超时 | 稍后重试 |
+| 500 | `internal` | 未预期错误 | 报障 |
+
+错误体：
+
+```json
+{"ok": false, "request_id": "…", "error": {"code": "invalid_request", "message": "fields.markdown is required", "field": "fields.markdown"}}
+```
+
+### 7.5 CLI 与退出码
+
+```
+lark-alert text "deploy finished" --service deploy --node leaf --level info \
+  [--endpoint http://127.0.0.1:18888] [--config PATH] [--direct] [--no-fallback] [--json]
+
+lark-alert card --template alert --service market_data --node leaf --level error \
+  --title "A股日更失败" --markdown "**授权失败**" [--field host=10.0.0.1]... \
+  [--mention ou_xxx]... [--summary ...] [--details ...] [--note ...] \
+  [--idempotency-key ...] [--endpoint ...] [--config ...] [--direct] [--no-fallback] [--json]
+
+lark-alert health [--endpoint ...] [--json]
+```
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 已发送（`mode=http` 或 `mode=direct`） |
+| 2 | 用法/参数错误 |
+| 3 | 请求校验失败 |
+| 4 | 鉴权失败 |
+| 5 | 限频（服务端 429） |
+| 6 | 发送失败（含 `--no-fallback` 时服务不可达） |
+| 7 | 服务处于 STOP |
+
+- 默认 `--endpoint http://127.0.0.1:18888`；连接失败、429、5xx 时，若配置里有 webhook 且未
+  `--no-fallback`，则直发并 stderr 打印 `fallback=direct`。
+- `--json` 只输出结果 JSON（stdout），诊断写 stderr；任何输出不得含 webhook/secret/token。
+
+### 7.6 配置、限频、去重、审计
+
+配置文件默认 `~/.config/lark-alert/config.toml`（可用 `--config` 或 `LARK_ALERT_CONFIG`），
+权限必须 600；目录 700。
+
+```toml
+bind = "127.0.0.1:18888"
+webhook_url = "https://open.feishu.cn/open-apis/bot/v2/hook/…"
+secret = ""                     # 可选，飞书签名
+allow_lan = false               # true 时强制要求 tokens 非空
+require_token = false           # true 时回环也要 token
+tokens = [{ name = "leaf", value = "…" }]
+stop_file = "~/.config/lark-alert/STOP"
+max_body_bytes = 65536
+allow_raw_card = false
+
+[dur]
+request_timeout_secs = 10
+max_retries = 3
+max_in_flight = 8
+queue_depth = 32
+total_deadline_secs = 15
+
+[rate_limit]
+per_minute = 20
+burst = 5
+global_per_minute = 60
+global_burst = 10
+
+[dedup]
+idempotency_ttl_secs = 600
+content_window_secs = 0          # 0 = 关闭内容指纹去重
+
+[audit]
+dir = "~/.local/state/lark-alert"
+include_content = false
+retain_days = 14
+```
+
+- 限频：每 token 与全局两级令牌桶；`idempotency_key` 重放不消耗额度；超限 429 + `Retry-After`。
+- 去重：仅缓存成功发送；失败允许同 key 重试；进程重启丢失去重表（本地服务可接受，文档写明）。
+- 审计 JSONL 字段：`ts, request_id, source_ip, token, endpoint, template, service, node, level,
+  idempotency_key, deduplicated, outcome, http_status, feishu_code, attempts, latency_ms,
+  content_sha256, content_bytes`。
+- 审计不含：webhook URL、secret、Bearer token、请求正文（`include_content=true` 才额外记正文）。
+- 写审计失败：stderr + 计数器，不阻断发送。
+- 热更新：配置 mtime 变化或 SIGHUP 重载；解析/校验失败保留旧配置，审计一条
+  `config_reload_failed`（含原因，不含 secret）。
+
+### 7.7 部署与回滚（M3 交付，ops 执行）
+
+- 单元：`systemd --user`（leaf/xiaoxin）；`launchd`（Air，日志在 `~/Library/Logs`）。
+- 顺序：leaf → xiaoxin → Air；每台先 `curl /healthz`，再发一条测试卡片。
+- 回滚：`systemctl --user disable --now lark-alertd` / `launchctl bootout`；生产方继续用
+  `lark-alert` CLI 直发（不依赖 daemon）。不改动任何生产方代码即可回退。
+- 远端操作只由 `ops@infra` 执行；本仓里程碑只提供文件与验证命令。
+
+## 8. 风险与未决问题
+
+1. **模板初始集是否够用**：`alert`/`simple`/`report` 覆盖告警、一行通知、日报；交易类卡片
+   （订单/成交）暂用 `alert` + fields。若 main 认为需要专用 `trade`/`deploy` 模板，M1 前提出。
+2. **raw card 是否 M2 就开放**：默认关闭、仅白名单元素；若判断风险高可整体后移，不影响主链路。
+3. **axum/tokio 体积**：只进 `service` feature，默认/Python 构建不引入；CI 需加 all-features 任务。
+4. **去重不持久**：daemon 重启后同一 `idempotency_key` 会再发一次；本地服务可接受，
+   需要更强语义时改用落盘 SQLite（另立里程碑）。
+5. **飞书限流**：单 bot 约每分钟上限未知且会变；默认 20/min 保守，超限错误码 11232 已有秒级退避。
+6. **配置 600 的跨平台检查**：macOS 与 Linux 的 mode 位语义一致；若未来 Windows 支持需另定。
+7. **热更新与 D25**：资金/开关类参数不在本服务内；本服务的限频/去重属于运行阈值，按 D25 热更新。
