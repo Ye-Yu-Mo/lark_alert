@@ -109,6 +109,21 @@ bash scripts/smoke_http.sh --endpoint http://127.0.0.1:18888 --expect-rate-limit
 `smoke_http.sh` 检查 healthz、鉴权（按上面的规则）、发送、同 key replay；30 秒内可判断服务
 是否可用。
 
+### 本轮部署批次（2026-12-09，main 批准）
+
+- **范围：仅 leaf 一台**；xiaoxin / Air 等 leaf 稳定后另排。
+- **产物**：从 `30337b0` 在 leaf 本地构建 Linux release
+  （`cargo build --release --features "cli service" --bins`）；不要把 macOS 产物拷到 Linux。
+- **配置**：只填 `webhook_url`；保持 `allow_lan = false`、`require_token = false`、`tokens = []`，
+  只监听回环。
+- **安装**：`bash scripts/install.sh --no-enable --from target/release`；默认不启停服务。
+- **验证**：`/healthz` 200 → `smoke_http.sh`（healthz/text/replay）→ STOP 时 503
+  → 删除 STOP 恢复 → 停 daemon 后 `lark-alert --direct text` 成功。
+- **版本**：0.3.0 **不发布、不打 tag**；crates.io / PyPI 以后另行决定。
+- **已知限制**：去重表不持久；504 时后台发送可能已送达（at-least-once）；单 webhook。
+  详见 [`runbook.md`](./runbook.md)。
+- **执行人**：`ops@infra`（`ops_request → 用户批准 → ops_apply`）；plan/todo 不执行远端变更。
+
 ## 4. 升级
 
 1. 解包新版本到临时目录并校验 sha256。
