@@ -42,6 +42,10 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
   纳入 CI（见 TODO-M2）。
 - 部署目标机：leaf（Linux/systemd user）、xiaoxin（Linux/systemd user）、
   MacBook Air（launchd）。细节归 `infra`，本仓只提供单元文件与 runbook 草案。
+- 跨仓依赖（Q-lark_alert-003，2026-12-09 main 定）：本仓保持 **0.3.0** 不降级；
+  `ex_monitor` 另开小里程碑把 `lark_alert = "0.2"` 升到 `"0.3"` 并跑
+  `cargo test -p ex_monitor`。在 ex_monitor 升级前，伞仓工作区对 ex_monitor 会解析到
+  crates.io 0.2.2，属已知且已接受的短暂窗口。
 - 未决问题：模板初始清单是否够用（§8 Q1）；raw card 是否在 M2 就开放（§8 Q2）。
 
 ## 4. 不可违反的约束
@@ -202,8 +206,9 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 
 - `template`：`alert`（默认）| `simple` | `report`。
 - 必填随模板不同（§7.3）；未知键 → 400，避免拼写错误静默丢字段。
-- `mention` 只接受 `[A-Za-z0-9_-]` 的 user id/open_id，渲染为卡片 note 里的 `<at id="..."></at>`；
-  非法字符 → 400。
+- `mention` 只接受 `[A-Za-z0-9_-]` 的 user id/open_id，渲染为卡片 note 里的
+  `<at id="..."></at>`；该 note 元素必须是 `tag=lark_md`（`plain_text` 不解析 `<at>`），
+  脚注文本仍用 `plain_text`；非法字符 → 400。
 
 **POST /v1/text**
 

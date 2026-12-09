@@ -1,6 +1,8 @@
 # TODO-M1: 契约、模板与 lark-alert CLI（直发）
 
-> 对应 PLAN：`PLAN.md` §6 M1、§7 接口契约　状态：待实现
+> 受验 SHA：4196cf21f59e6cc5d0fee167457e959e04327849
+
+> 对应 PLAN：`PLAN.md` §6 M1、§7 接口契约　状态：已验收
 > 程序阶段：P4　事实基准：`lark_alert@f3b057d`（0.2.2）、D46（2026-12-09）
 > 决策引用：D46（HTTP/JSON、本地服务、CLI 降级直发）　前置：无
 > 执行者：todo@lark_alert　验收：plan/main
@@ -65,11 +67,14 @@
   3. `simple`：header 颜色 + 标题 + 单个 `div`（lark_md）；可选 `note` 与 mention。
      不渲染 service/node/time 字段。
   4. `report`：标题 + 正文 + wide fields（`is_short=false`）+ 可选 note/mention。
-  5. mention 统一追加到 `note`：`<at id="…"></at>`，仅白名单字符。
+  5. mention 统一追加到 `note`：`<at id="…"></at>`，仅白名单字符。**必须放在 `tag=lark_md`
+     的 note 元素里**（`plain_text` 不解析 `<at>`，会显示原始字符串）；脚注文本仍用
+     `plain_text`；同一个 note 可含两个元素（文本 + mention）。
   6. 统一无 emoji；颜色映射复用 `Severity::color()`，不复制常量。
 - **为什么**：模板是 CLI/HTTP 的共同输入；先测死渲染形状，M2 只做传输。
 - **测试**：三模板的 JSON 与 `docs/templates.md` 样例逐字节相等（`serde_json::Value` 比较）；
-  alert 分支与 `Card::to_message()` 相等；mention 注入位置与转义；缺必填返回结构化错误。
+  alert 分支与 `Card::to_message()` 相等；mention 注入位置、`lark_md` 标签与转义；
+  缺必填返回结构化错误。
 - **DoD**：`cargo test --features cli templates` 全绿。
 
 ### T3 CLI 与服务不可用降级
@@ -137,15 +142,16 @@ cargo build --features cli --bin lark-alert
 
 ## 3. 验收标准
 
-- [ ] `cargo test --features cli` 全绿；`cargo clippy --all-targets --features cli -- -D warnings` 无告警；`cargo fmt --all -- --check` 通过。
-- [ ] `lark-alert text` 与 `card --template alert|simple|report` 对 mock webhook 各发送成功，`--json` 含 `ok/mode/request_id/template`。
-- [ ] 三模板渲染与 `docs/templates.md` 样例 JSON 相等；`alert` 与现有 `Card::to_message()` 相等。
-- [ ] 缺必填字段 → exit 3 且 stderr 指明字段；用法错误 → exit 2。
-- [ ] 服务不可达自动直发 → exit 0 且 stderr 有 `fallback=direct`；`--no-fallback` → exit 6；`--direct` 不发 HTTP。
-- [ ] 所有 stdout/stderr/JSON 不含 webhook URL、secret、Bearer token（占位串 grep 为 0）。
-- [ ] `cargo test --locked` 默认 features 通过；`cargo build --locked` 不编译 clap/toml 之外的 CLI 依赖。
-- [ ] `docs/http-api.md`、`docs/templates.md`、`docs/config.md` 与实现字段一致。
-- [ ] 版本升到 `0.3.0`，Python 与 Rust 版本一致，wheel 默认 features 可构建。
+- [x] `cargo test --features cli` 全绿；`cargo clippy --all-targets --features cli -- -D warnings` 无告警；`cargo fmt --all -- --check` 通过。
+- [x] `lark-alert text` 与 `card --template alert|simple|report` 对 mock webhook 各发送成功，`--json` 含 `ok/mode/request_id/template`。
+- [x] 三模板渲染与 `docs/templates.md` 样例 JSON 相等；`alert` 与现有 `Card::to_message()` 相等。
+- [x] mention 位于 note 的 `tag=lark_md` 元素（`plain_text` 不解析 `<at>`），脚注文本仍为 `plain_text`。
+- [x] 缺必填字段 → exit 3 且 stderr 指明字段；用法错误 → exit 2。
+- [x] 服务不可达自动直发 → exit 0 且 stderr 有 `fallback=direct`；`--no-fallback` → exit 6；`--direct` 不发 HTTP。
+- [x] 所有 stdout/stderr/JSON 不含 webhook URL、secret、Bearer token（占位串 grep 为 0）。
+- [x] `cargo test --locked` 默认 features 通过；`cargo build --locked` 不编译 clap/toml 之外的 CLI 依赖。
+- [x] `docs/http-api.md`、`docs/templates.md`、`docs/config.md` 与实现字段一致。
+- [x] 版本升到 `0.3.0`，Python 与 Rust 版本一致，wheel 默认 features 可构建。
 
 ## 4. 证据要求
 
@@ -168,3 +174,13 @@ evidence_run(repo="lark_alert", milestone="M1", command="cargo fmt --all -- --ch
 - 由 `todo@lark_alert` 提交；`commit_request` 后等用户批准，**不 push**。
 - 交付给 `main` 的内容：M1 验收结果、契约文档路径、CLI 用法示例、已知限制（服务端 M2 未实现）。
 - M2 开工前若需调整模板清单或 raw card 范围，先 `ask` plan，不在实现中擅自扩展。
+
+## 验收记录
+
+- 2026-12-09T09:41:20.974Z **打回** by plan — head 4196cf21 (dirty)
+  - 说明: M1 整体质量过关（40+16+11 测试、clippy/fmt 全绿，独立复跑通过），但 mention 渲染有功能性缺陷，需修后重新验收：  1. 阻塞项：`combined_note` 把 mention 拼进 `tag=plain_text` 的 note 元素（`src/templates.rs`）。飞书 `plain_text` 不解析 `<at id=...>`，会原样显示，@ 不会生效。要求：    - 脚注文本（note）继续用 `plain_text`；    - mention 放进同一 note 的 `tag=lark_md` 元素（或单独的 lark_md note），确保 `<at id="…"></at>` 被解析；    - `alert` 路径不能只靠 `Card::note()`；可在渲染后追加/合并 lark_md note，或扩展 Card 的 note 能力（不改现有 Card 序列化输出）。    - 同步更新 `docs/templates.md` 的 mention 样例与说明、`tests/templates_test.rs`（断言 lark_md 标签）。    已把该要求写进 `TODO-M1.md` T2 与验收框。  2. 非阻塞、需一并确认：`docs/http-api.md` 成功体只有 `ok/request_id/template/deduplicated`，与 PLAN 一致（attempts/latency 在审计里），这点不用改。  修好后请重新 `evidence_run`（cargo test --features cli / clippy / fmt）并 `milestone_complete`。
+
+- 2026-12-09T09:48:57.975Z **通过** by plan — head 4196cf21 (dirty)
+  - 依据: cargo fmt --all -- --check (exit 0)
+  - 说明: 验收通过（plan@lark_alert，2026-12-09）。复核：40+16+13 测试全绿、clippy/fmt exit 0（独立重跑），tree e4170b8e，scope_check PASS 19 文件。mention 已改为同 note 内 lark_md 元素，alert 渲染后追加、不改 Card 序列化；docs/templates.md、docs/http-api.md 与测试同步。M1 交付：lark-alert-http-v1 契约类型、alert/simple/report 模板、lark-alert CLI（HTTP 优先 + 降级直发）、0.3.0 版本同步。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
