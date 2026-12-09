@@ -1,6 +1,8 @@
 # TODO-M2: `lark-alertd` 本地通知服务
 
-> 对应 PLAN：`PLAN.md` §6 M2、§7 接口契约　状态：待实现
+> 受验 SHA：8594b436fede69e5188599412e65c4c69e153808
+
+> 对应 PLAN：`PLAN.md` §6 M2、§7 接口契约　状态：已验收
 > 程序阶段：P4　事实基准：`lark_alert@9d4b00d`（0.3.0，M1 已提交）、D46（2026-12-09）
 > 决策引用：D46、D25（配置热更新）、Q-lark_alert-002（text 审计字段）　前置：M1
 > 执行者：todo@lark_alert　验收：plan/main
@@ -57,7 +59,8 @@
      `[rate_limit]`、`[dedup]`、`[audit]`），逐层 `deny_unknown_fields`；提供默认值。
   2. 权限校验：配置文件 600、目录 700（Unix `PermissionsExt`）；过宽直接报错，不打印文件内容。
   3. 语义校验：`bind` 只允许回环或 RFC1918，拒绝 `0.0.0.0`/`::`/公网；`allow_lan=true` 要求
-     `tokens` 非空且 name/value 非空；token name 唯一；路径 `~` 展开用 `$HOME`。
+     `tokens` 非空且 name/value 非空；`require_token=true` 也要求 `tokens` 非空（否则服务不可用）；
+     token name 唯一；路径 `~` 展开用 `$HOME`。
   4. `src/cli/run.rs` 改用 `crate::config` 的解析与权限检查；M1 的 CLI 行为、退出码、
      不泄漏 secret 的测试必须保持不变。
   5. 配置文件缺失：daemon 启动失败（exit 非 0）；CLI 仍允许无配置（仅 HTTP 模式）。
@@ -110,10 +113,15 @@
   3. `src/service/rate_limit.rs`：每 token 与全局两级令牌桶；`per_minute`/`burst` 按配置；
      超限 429 `rate_limited` + `Retry-After`（秒，向上取整）；healthz 豁免。
   4. 顺序固定：STOP → 解析/校验 → 去重 → 限频 → 入队。非法请求不消耗限频。
+  5. **并发幂等**：同一 `idempotency_key`（以及开启时的内容指纹）在首个请求完成前必须占位，
+     第二个请求不得双发；等首个完成后再判定（成功则 replay，失败则允许发送）或返回 503 `busy`
+     让客户端重试。任何失败/超时都必须清除占位，不能假报 `deduplicated=true` 却未发送。
 - **为什么**：重复告警和飞书限流是 M2 的主要动机；顺序错会把重放算进额度或漏掉急停。
+  并发重试（504 后客户端立刻重发）正是幂等要防的场景。
 - **测试**：同 key 两次只发 1 次；失败后同 key 可重试；重放不消耗额度；超过 `per_minute` 429
-  且 `Retry-After` 合理；窗口后恢复；内容指纹开关。
-- **DoD**：去重与限频均有时间可控单测（注入时钟或可配置的短窗口）。
+  且 `Retry-After` 合理；窗口后恢复；内容指纹开关；**两个并发同 key 请求只产生 1 次发送**
+  （或第二个收到 503 后重试得到 replay），且不出现假成功。
+- **DoD**：去重与限频均有时间可控单测（注入时钟或可配置的短窗口）；并发用例稳定。
 
 ### T5 发送队列、重试与 raw card
 
@@ -123,6 +131,8 @@
   2. `src/service/worker.rs`：`max_in_flight` 个阻塞工作线程 + 有界 `sync_channel(queue_depth)`；
      满 → 503 `busy`（可带 `Retry-After: 1`）；handler 用 `oneshot` + `total_deadline_secs`
      等结果，超时 → 504 `upstream_timeout`（发送可能仍在后台完成，文档写明 at-least-once）。
+     `queued` 计数必须**先加后 send**（失败回滚），dispatcher 用 `saturating_sub`，避免
+     healthz 的 `depth` 瞬时回绕成 `u64::MAX`。
   3. 错误映射：`LarkAlertError::Business{code}` → 502 `upstream_business_error` + `feishu_code`；
      HTTP/网络 → 502 `upstream_error`；超时 → 504；`Validation` → 400 `invalid_request`。
   4. raw card（`allow_raw_card=false` 默认）：校验 `schema=="2.0"`、`header.template` 属于五色、
@@ -200,17 +210,19 @@ lark-alert --endpoint http://127.0.0.1:18888 text "via cli" --json
 
 ## 3. 验收标准
 
-- [ ] 回环无 token 可发；`allow_lan=true` 时非回环无 token → 403/401，错误 token → 401；token 常量时间比较。
-- [ ] 相同 `idempotency_key` 第二次 → 200 `deduplicated=true`，mock 只收到 1 次；失败请求不缓存，可重试。
-- [ ] 超过每 token 限频 → 429 + `Retry-After`；去重重放不消耗额度；窗口后恢复。
-- [ ] mock 飞书 500 / 11232 / 慢响应：分别映射 502 `upstream_error`、502 `upstream_business_error` + `feishu_code`、504；审计 `attempts/latency_ms` 正确。
-- [ ] 队列满 → 503 `busy`；`healthz.queue` 反映 in_flight/depth；shutdown 行为符合文档。
-- [ ] `STOP` 存在 → 发送端点 503 `stopped`，healthz `stopped=true`；删除后恢复。
-- [ ] raw card 默认 403；开启后合法卡片 200，含 button/action/image/open_url/url/href → 400 `raw_card_invalid`。
-- [ ] 非法配置热更新：旧值继续生效、审计 `config_reload_failed`、`reload_ok=false`、进程不退出；合法更新生效。
-- [ ] 审计 JSONL 可解析，默认不含 webhook/secret/token/正文；目录 700、文件 600；日切与保留天数生效。
-- [ ] `cargo test --features "cli service"`、clippy、fmt 全绿；M1 的 40+16+13 测试不减少。
-- [ ] 默认 `cargo test --locked` 通过，且默认构建不引入 axum/tokio；版本仍为 0.3.0。
+- [x] 回环无 token 可发；`allow_lan=true` 时非回环无 token → 403/401，错误 token → 401；token 常量时间比较。
+- [x] 相同 `idempotency_key` 第二次 → 200 `deduplicated=true`，mock 只收到 1 次；失败请求不缓存，可重试。
+- [x] 两个并发同 key 请求不会双发：最多 1 次发送；第二个要么 replay，要么 503 `busy` 后重试得到 replay；不得假成功。
+- [x] `healthz.queue.depth` 在入队/派发瞬时不得回绕成巨大值（计数先加后发 + saturating 减）。
+- [x] 超过每 token 限频 → 429 + `Retry-After`；去重重放不消耗额度；窗口后恢复。
+- [x] mock 飞书 500 / 11232 / 慢响应：分别映射 502 `upstream_error`、502 `upstream_business_error` + `feishu_code`、504；审计 `attempts/latency_ms` 正确。
+- [x] 队列满 → 503 `busy`；`healthz.queue` 反映 in_flight/depth；shutdown 行为符合文档。
+- [x] `STOP` 存在 → 发送端点 503 `stopped`，healthz `stopped=true`；删除后恢复。
+- [x] raw card 默认 403；开启后合法卡片 200，含 button/action/image/open_url/url/href → 400 `raw_card_invalid`。
+- [x] 非法配置热更新：旧值继续生效、审计 `config_reload_failed`、`reload_ok=false`、进程不退出；合法更新生效。
+- [x] 审计 JSONL 可解析，默认不含 webhook/secret/token/正文；目录 700、文件 600；日切与保留天数生效。
+- [x] `cargo test --features "cli service"`、clippy、fmt 全绿；M1 的 40+16+13 测试不减少。
+- [x] 默认 `cargo test --locked` 通过，且默认构建不引入 axum/tokio；版本仍为 0.3.0。
 
 ## 4. 证据要求
 
@@ -235,3 +247,13 @@ evidence_run(repo="lark_alert", milestone="M2", command="cargo test --locked")
 - 交付给 `main`：M2 验收结果、启动/健康检查/审计路径、配置样例、已知限制
   （去重不持久、超时可能已送达、多 webhook 未实现）。
 - M3（systemd/launchd 与部署）不在本 TODO 内；部署只走 `ops@infra`。
+
+## 验收记录
+
+- 2026-12-09T13:42:26.983Z **打回** by plan — head 8594b436 (dirty)
+  - 说明: M2 整体质量高（14 HTTP + 8 config + 7 audit 等全绿，clippy/fmt/默认测试通过，文档与契约一致），但有 2 个需要修的实现缺陷：  1. 阻塞（幂等并发）：同一 `idempotency_key` 的两个并发请求会双发。我实测：mock 飞书 sleep 1s，两个并发 `POST /v1/text`（同 key）返回均为 `deduplicated:false`，mock 收到 2 次请求。当前只在成功后 `remember`，没有 in-flight 占位；这正是 504 后客户端立刻重发时最危险的重复告警场景。要求：同 key（及开启时的内容指纹）在首个请求完成前占位；第二个请求在首个完成后 replay，或返回 503 `busy` 让客户端重试；任何失败/超时清除占位，不得假报 `deduplicated=true`。已写入 TODO-M2 T4 与验收框。 2. 阻塞（队列计数）：`Worker::try_enqueue` 先 `try_send` 后 `queued.fetch_add(1)`，dispatcher 可能先 `fetch_sub` 导致 u64 下溢，healthz `queue.depth` 瞬间变成巨大值。要求先加后 send（失败回滚），dispatcher 用 `saturating_sub`。已写入 T5 与验收框。  3. 非阻塞但请一并修：`require_token=true` 且 `tokens=[]` 时当前能启动但所有请求 401（含回环），服务不可用；`Config::validate` 应在该组合下直接拒绝启动，并补配置测试。已写入 T1。  其余（鉴权常量时间、STOP 顺序、限频、审计脱敏/日切、raw card 白名单、热更新保留旧值、SIGTERM 退出、文档）复核通过。修好后重跑证据并 `milestone_complete`。
+
+- 2026-12-09T13:48:29.623Z **通过** by plan — head 8594b436 (dirty)
+  - 依据: cargo test --locked (exit 0)
+  - 说明: 验收通过（plan@lark_alert，2026-12-09）。独立复跑：64+16+7+9+16+13 全绿，clippy/fmt/default --locked exit 0。并发同 key 实测：并发两请求得到 [200,503]（Retry-After:1），mock 仅 1 次；重试同 key 返回 200 deduplicated=true 且 request_id 与首个一致，mock 仍 1 次；healthz queue={depth:0,in_flight:0}, counters={sent:1,deduplicated:1}。queue 计数先加后发 + saturating；require_token 空 tokens 启动即拒绝。鉴权/STOP/限频/审计脱敏/raw card/热更新与文档复核通过。M2 交付：lark-alertd 四端点服务、service feature、共享 config、send_with_stats、审计与热更新。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
