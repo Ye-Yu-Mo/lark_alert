@@ -90,6 +90,12 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
 | 启动失败：mode 600/700 | 配置权限过宽 | `chmod` 修正 |
 | 启动失败：bind | 非回环/私网地址 | 改 `bind`，需要跨机用 LAN token |
 
+## 部署、升级与回滚
+
+- 安装/单元/跨机 token：见 [`deploy.md`](./deploy.md)。
+- 日常巡检、STOP、故障、升级/回滚与事故升级：见 [`runbook.md`](./runbook.md)。
+- 本仓不执行远端变更；leaf/xiaoxin/Air 的实际启停由 `ops@infra` 在交接后执行。
+
 ## 语义与限制
 
 - **at-least-once**：handler 超时（504）时后台线程可能仍在发送并最终成功；调用方重试

@@ -176,6 +176,26 @@ lark-alert --endpoint http://127.0.0.1:18888 text "via cli" --json
 详见 [`docs/http-api.md`](docs/http-api.md)、[`docs/config.md`](docs/config.md)、
 [`docs/operations.md`](docs/operations.md)。
 
+### 安装与部署
+
+```bash
+# 打产物（bin + deploy 模板 + 文档，含 SHA256SUMS）
+bash scripts/package.sh --out dist
+
+# 本机安装（只写 $HOME，默认不启动）
+bash scripts/install.sh --no-enable --from target/release
+
+# 启用（本机用户级，Linux / macOS 二选一）
+systemctl --user daemon-reload && systemctl --user enable --now lark-alertd
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.lark-alert.lark-alertd.plist
+
+# 部署后冒烟
+bash scripts/smoke_http.sh --endpoint http://127.0.0.1:18888
+```
+
+安装、跨机 token、升级与回滚见 [`docs/deploy.md`](docs/deploy.md)；日常运维见
+[`docs/runbook.md`](docs/runbook.md)。远端变更只由 `ops@infra` 执行。
+
 ## 开发与测试
 
 ```bash

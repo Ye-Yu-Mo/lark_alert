@@ -58,6 +58,19 @@
 - 文档：`docs/operations.md`；`http-api.md` / `config.md` 定稿；CI 增加
   `--features "cli service"` 的 test/clippy。
 
+### Added（M3：部署单元与脚本）
+
+- `deploy/systemd/lark-alertd.service`（user unit，最小权限、只写审计目录）与
+  `deploy/launchd/com.lark-alert.lark-alertd.plist`（`__HOME__` 渲染，日志在
+  `~/Library/Logs`）。
+- `deploy/config.example.toml`（无 secret 模板）。
+- `scripts/install.sh`：只写 `$HOME`，默认不启动；支持 `--dry-run`/`--no-enable`/
+  `--enable`/`--uninstall`，配置不覆盖。
+- `scripts/smoke_http.sh`：healthz/鉴权/发送/replay/STOP 冒烟矩阵，只依赖 curl+grep。
+- `scripts/package.sh`：release 产物 + SHA256SUMS，包内无 config/secret/audit。
+- `tests/units_check.sh`：systemd 字段断言、plutil lint、日志路径不含 Documents。
+- `docs/deploy.md`、`docs/runbook.md`；CI 增加部署单元检查。
+
 ### Changed
 
 - 版本升到 `0.3.0`（Python 与 Rust 对齐）。

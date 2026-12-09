@@ -45,3 +45,6 @@ jobs:
 
       - name: 测试（cli+service）
         run: cargo test --locked --features "cli service"
+
+      - name: 部署单元
+        run: bash tests/units_check.sh

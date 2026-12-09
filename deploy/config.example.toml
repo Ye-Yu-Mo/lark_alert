@@ -1,0 +1,35 @@
+# lark-alertd example config. Copy to ~/.config/lark-alert/config.toml,
+# chmod 600 the file and 700 the directory, then replace the placeholders.
+# This file contains no real secrets.
+
+bind = "127.0.0.1:18888"
+webhook_url = "https://open.feishu.cn/open-apis/bot/v2/hook/REPLACE_ME"
+secret = ""          # only set this if the Feishu bot has signing enabled
+allow_lan = false
+require_token = false
+tokens = []
+stop_file = "~/.config/lark-alert/STOP"
+max_body_bytes = 65536
+allow_raw_card = false
+
+[dur]
+request_timeout_secs = 10
+max_retries = 3
+max_in_flight = 8
+queue_depth = 32
+total_deadline_secs = 15
+
+[rate_limit]
+per_minute = 20
+burst = 5
+global_per_minute = 60
+global_burst = 10
+
+[dedup]
+idempotency_ttl_secs = 600
+content_window_secs = 0
+
+[audit]
+dir = "~/.local/state/lark-alert"
+include_content = false
+retain_days = 14
