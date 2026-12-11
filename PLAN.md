@@ -1,8 +1,8 @@
 # PLAN: lark_alert — 本地通知服务（HTTP）与 CLI
 
-> 版本：v0.1　日期：2026-12-09　作者：plan@lark_alert
+> 版本：v0.2　日期：2026-12-11　作者：plan@lark_alert
 > 程序阶段：P4（运维、CD 与退役）　状态：active
-> 事实基准：`lark_alert@f3b057d`（0.2.2）读码；伞仓 `docs/decisions.md` D46（2026-12-09）
+> 事实基准：`lark_alert@1f2b6ef`（0.3.0，M1–M3 已验收）读码；伞仓 `docs/decisions.md` D46（2026-12-09）
 > 契约：本 PLAN §7 `lark-alert-http-v1`（草案，随 M1 冻结）；库 API 0.2.x 不变
 
 ## 1. 目标
@@ -70,6 +70,7 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 | M1 | 契约、模板与 CLI（直发） | 冻结 HTTP schema/错误码/模板清单；实现模板解析与 `lark-alert` CLI，服务不可用降级直发 | `cargo test --features cli` + mock webhook 实测 + 文档样例一致 | 现有库 0.2.2 |
 | M2 | `lark-alertd` 本地服务 | axum 服务：鉴权、幂等/去重、限频、重试/退避、审计 JSONL、healthz、STOP、热更新、受限 raw card | 集成测试覆盖 200/401/403/413/429/502/503/504 + 审计脱敏 + 热更新 | M1 |
 | M3 | 部署单元与跨机启用 | systemd/launchd 单元、安装/冒烟脚本、runbook、回滚；LAN + token 启用；每台本机自启 | 单元文件 lint + 本机冒烟 + 回滚演练记录；部署交接 ops | M2、ops@infra |
+| M4 | 文档更新与调用顺序收口 | 只改文档/示例：README 快速开始、本地优先调用顺序、Orca automation 集成、部署/故障/审计说明、CHANGELOG | 文档一致性检查 + 示例语法检查；代码与 HTTP 契约零改动 | M3 |
 
 ## 6. 里程碑详情
 
@@ -167,6 +168,44 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 - **证据要求**：脚本输出、plutil/systemd-analyze 输出、本机 launchd 演练记录、交接消息内容。
 - **风险 / 回滚**：单元文件写错会导致开机不自启或反复重启；用 `Restart=on-failure` 与
   `StartLimitBurst` 限制，runbook 给 `journalctl --user -u lark-alertd` 排查。
+
+### M4 — 文档更新与调用顺序收口
+
+- **背景**：0.3.0 的库 + CLI + 本地 daemon 已交付（M1–M3），但 README 仍以「Webhook 通知库」
+  为主叙事，调用顺序、Orca automation 集成与故障降级没有一处讲完整；部署文档里还留着
+  「部署单元在 M3」这类过期表述。用户要求更新本仓维护的文档，并准备 GitHub 同步。
+- **目标**（只改文档/示例/部署说明，不改代码行为）：
+  1. README/快速开始：明确 `lark-alertd` 常驻本地 HTTP `127.0.0.1:18888`，提供
+     `POST /v1/card`、`POST /v1/text`（可选 `POST /v1/raw-card`）与 `GET /healthz`；
+     **调用顺序 = 本地优先**：CLI 默认 POST 本地 daemon，webhook 直发只作 fallback；
+     Python/Rust 新调用方给本地 HTTP 示例；直发库示例明确标注为「兼容/兜底」用法。
+  2. 补 Orca automation 集成说明：**Orca 只做调度**，被调脚本调用本地 `lark-alert` CLI
+     或 `127.0.0.1:18888`；**不要在 Orca 的 automation 配置、任务描述或终端环境里
+     保存 webhook URL / secret / Bearer token**，凭证只放在本机 600 的
+     `~/.config/lark-alert/config.toml`。
+  3. 更新 deployment/troubleshooting：systemd/launchd 现状、`token`/`require_token` 判定、
+     `idempotency_key` 语义与重启丢失、429/5xx 的 CLI 降级矩阵（含 503 `stopped` 不降级）、
+     审计 JSONL 字段与保留策略；修掉 README 的旧路径/旧命令与过期 M3 表述。
+  4. CHANGELOG 的 `0.3.0` 补一条本次文档更新记录（能力清单不虚构、不提前宣布发布）。
+- **交付物**：`README.md`、`docs/operations.md`、`docs/deploy.md`、`docs/runbook.md`、
+  `CHANGELOG.md`、`examples/python_local_http.py`、`examples/orca_automation_notify.sh`。
+- **非目标**：不改 `src/**`、`tests/**`、`Cargo.toml` 或任何运行行为；不改
+  `docs/http-api.md` 的字段、错误码、状态码与模板语义（契约是 M1 冻结件）；不改配置字段；
+  不部署、不 push、不打 tag。
+- **验收标准（可执行）**：
+  - [ ] README 同时出现 `127.0.0.1:18888`、`POST /v1/card`、`POST /v1/text`、`/healthz`，
+        并明确「CLI/Python 本地优先、webhook 仅 fallback」；直发库示例有兼容/兜底标注。
+  - [ ] README 有 Orca automation 小节：Orca 只调度、不在 Orca 保存 webhook/token。
+  - [ ] `docs/deploy.md` / `docs/runbook.md` / `docs/operations.md` 覆盖 systemd/launchd、
+        token/require_token、幂等 key、429/5xx/stopped 降级与审计 JSONL，且不再出现
+        「部署单元在 M3」这类过期表述。
+  - [ ] `docs/http-api.md`、`src/**`、`tests/**`、`Cargo.toml` 零 diff（`git diff --name-only`
+        只列影响文件）。
+  - [ ] `bash -n examples/orca_automation_notify.sh` 与
+        `python3 -m py_compile examples/python_local_http.py` 通过；`git diff --check` 干净。
+  - [ ] CHANGELOG `0.3.0` 有本次文档更新条目，版本仍标「未发布」。
+- **证据要求**：上述语法检查命令输出、`git diff --stat`、README 关键字段 grep 输出。
+- **风险 / 回滚**：纯文档与示例；回滚 = 撤销本次文档提交，不影响运行中的 daemon/CLI。
 
 ## 7. 接口契约（`lark-alert-http-v1`，草案）
 
