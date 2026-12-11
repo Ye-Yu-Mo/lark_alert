@@ -71,6 +71,7 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 | M2 | `lark-alertd` 本地服务 | axum 服务：鉴权、幂等/去重、限频、重试/退避、审计 JSONL、healthz、STOP、热更新、受限 raw card | 集成测试覆盖 200/401/403/413/429/502/503/504 + 审计脱敏 + 热更新 | M1 |
 | M3 | 部署单元与跨机启用 | systemd/launchd 单元、安装/冒烟脚本、runbook、回滚；LAN + token 启用；每台本机自启 | 单元文件 lint + 本机冒烟 + 回滚演练记录；部署交接 ops | M2、ops@infra |
 | M4 | 文档更新与调用顺序收口 | 只改文档/示例：README 快速开始、本地优先调用顺序、Orca automation 集成、部署/故障/审计说明、CHANGELOG | 文档一致性检查 + 示例语法检查；代码与 HTTP 契约零改动 | M3 |
+| M5 | 修复飞书 11246：卡片 JSON 2.0 合法化 | 去掉 v2 不支持的 `config.wide_screen_mode` 与 `note` 标签，脚注/mention 改 v2 `markdown` notation；raw-card 白名单同步；补 schema 回归与 11246 mock 测试 | 三模板 JSON 通过 v2 合法性断言；`cargo test/clippy/fmt` 全绿；leaf 部署后 healthz `sent` 增长 | M4 |
 
 ## 6. 里程碑详情
 
@@ -207,6 +208,50 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 - **证据要求**：上述语法检查命令输出、`git diff --stat`、README 关键字段 grep 输出。
 - **风险 / 回滚**：纯文档与示例；回滚 = 撤销本次文档提交，不影响运行中的 daemon/CLI。
 
+### M5 — 修复飞书 11246：卡片 JSON 2.0 合法化
+
+- **背景**：2026-12-11 用户报告通知未直发。leaf `lark-alertd` 自 2026-12-09 22:59 起
+  `healthz.sent=0`；M8 发送返回 502 `upstream_business_error`、`feishu_code=11246`
+  （`create message content fail`），reporting 只能靠 CLI 降级直发 webhook 发出。
+- **已确认根因**（读码 + 飞书 2.0 文档）：M1–M4 的三套卡片（`alert`/`simple`/`report`）
+  都声明 `"schema":"2.0"`，但携带两处 **v1 专有、v2 严格校验会拒绝** 的结构：
+  1. `config.wide_screen_mode`：v2 `config` 只接受 `update_multi` 等受支持字段，未知属性报错；
+  2. `{"tag":"note"}`：v2 已废弃 note 组件（子错误码 200861 `unsupported tag note`）。
+  结果所有 card 请求都在飞书侧被拒；text 消息不受影响，但 daemon 只收到过 card。
+- **目标**：
+  1. `src/models/card.rs`：卡片序列化去掉 `config.wide_screen_mode`（不再输出 `config`）；
+     `note` 线格式改为 v2 富文本：`{"tag":"markdown","text_size":"notation",
+     "content":"<font color='grey'>…</font>"}`；`Card::note()` 公共 API 与语义不变。
+  2. `src/templates.rs`：`simple`/`report` 的脚注与 mention 走同一 v2 markdown notation；
+     mention 仍用 `<at id="…"></at>`，但放在 markdown 元素内，不再生成 note。
+  3. `src/service/server.rs` raw-card 白名单移除 `note`（v2 不支持，放行只会 11246）；
+     文档与契约同步，`note` 改为 400 `raw_card_invalid`。
+  4. 回归测试：新增一个 v2 合法性断言（禁止 `config.wide_screen_mode` 与 `tag=note`，
+     只允许 v2 组件标签），覆盖 `alert`/`simple`/`report` 与 raw card；service mock 增加
+     11246 业务错误 → 502 `upstream_business_error` + `feishu_code=11246` + 审计记录；
+     保留 200/4xx/5xx 发送路径测试。
+  5. 文档：`docs/templates.md`、`docs/message-schema.md` 样例改成合法 v2；`docs/http-api.md`
+     raw-card 白名单与 `note` 说明同步；`docs/runbook.md`/`docs/operations.md` 排障表补 11246；
+     CHANGELOG 记 0.3.1（或 0.3.0 未发布内的 Fixed 条目，由实施时定，版本号请示 main）。
+- **非目标**：不改 `POST /v1/card|/v1/text` 的字段、错误码与状态码映射；不改 CLI 参数与退出码；
+  不改限频/去重/审计字段；不改 leaf 配置值（webhook/token 只由 ops 核对字段名，不打印值）；
+  不部署、不 push。
+- **验收标准（可执行）**：
+  - [ ] `cargo test --locked --features "cli service"` 全绿；`cargo clippy --all-targets
+        --locked --features "cli service" -- -D warnings` 与 `cargo fmt --all -- --check` 通过。
+  - [ ] 三模板渲染结果不含 `wide_screen_mode`，不含 `"tag":"note"`；元素标签均在 v2 白名单内。
+  - [ ] mock 飞书返回 11246 → daemon 502 `upstream_business_error`、`feishu_code=11246`，
+        不重试；审计行含 `feishu_code=11246` 且不含 webhook/secret/token。
+  - [ ] raw card 含 `note` → 400 `raw_card_invalid`；合法 v2 card 仍可发。
+  - [ ] `docs/templates.md` 样例与实际渲染一致（测试断言）。
+  - [ ] 部署验证（ops 执行）：leaf 重部署后发一张测试卡，`/healthz` 的 `sent` 增加、
+        `failed` 不再增长，审计 `outcome=sent`（无 `feishu_code`）。
+- **证据要求**：上述测试/静态检查命令输出；模板 JSON 片段（无 wide_screen_mode/note）；
+  ops 的部署与 healthz/audit 验证记录（只报字段与计数，不发 webhook/token 值）。
+- **风险 / 回滚**：改变卡片线格式与脚注样式，公共 API 不变；旧版客户端（<7.20）本就无法
+  显示 v2 卡片，无新增影响。回滚 = 回退提交并让 ops 重部署上一版二进制；生产方 CLI 直发
+  不受影响。
+
 ## 7. 接口契约（`lark-alert-http-v1`，草案）
 
 > M1 冻结后写入 `docs/http-api.md`；M2 实现必须与此一致，改契约需 plan 更新 PLAN 并通知 main。
@@ -245,9 +290,9 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 
 - `template`：`alert`（默认）| `simple` | `report`。
 - 必填随模板不同（§7.3）；未知键 → 400，避免拼写错误静默丢字段。
-- `mention` 只接受 `[A-Za-z0-9_-]` 的 user id/open_id，渲染为卡片 note 里的
-  `<at id="..."></at>`；该 note 元素必须是 `tag=lark_md`（`plain_text` 不解析 `<at>`），
-  脚注文本仍用 `plain_text`；非法字符 → 400。
+- `mention` 只接受 `[A-Za-z0-9_-]` 的 user id/open_id，渲染为 v2 `markdown` 元素里的
+  `<at id="..."></at>`（`plain_text` 不解析 `<at>`）；脚注用同一 markdown 元素的
+  `<font color='grey'>…</font>` 表示；非法字符 → 400。
 
 **POST /v1/text**
 
@@ -272,8 +317,8 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 {"card": {"schema": "2.0", "header": {...}, "body": {"elements": [...]}}, "idempotency_key": "..."}
 ```
 
-- 仅允许元素 `div` / `note` / `hr` / `markdown`；拒绝 `button`/`action`/`image`/`open_url`；
-  `header.template` 只允许 `blue|green|orange|red|carmine`；超限 → 400。
+- 仅允许元素 `div` / `hr` / `markdown` / `plain_text` / `lark_md`；拒绝 `button`/`action`/`image`/`open_url`
+  与 v2 已废弃的 `note`；`header.template` 只允许 `blue|green|orange|red|carmine`，超限 → 400。
 
 **GET /healthz**
 
@@ -295,7 +340,7 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 
 | 模板 | 必填 | 可选 | 渲染 |
 |---|---|---|---|
-| `alert` | `service`、`node`、`markdown` | `title`（默认 `Alert`）、`level`（默认 `info`）、`timestamp`（默认 now）、`summary`、`fields`、`mention`、`details`、`note` | 复用 `Card`：header 颜色随 level，正文 markdown，key-value 字段，mention 进 note |
+| `alert` | `service`、`node`、`markdown` | `title`（默认 `Alert`）、`level`（默认 `info`）、`timestamp`（默认 now）、`summary`、`fields`、`mention`、`details`、`note` | 复用 `Card`：header 颜色随 level，正文 markdown，key-value 字段；脚注/mention 以 v2 `markdown`（notation、grey）渲染 |
 | `simple` | `markdown` | `title`（默认空）、`level`（默认 `info`）、`mention`、`note` | 单 div + 可选 note；无 service/node 字段，适合进度通知 |
 | `report` | `title`、`markdown` | `level`（默认 `info`）、`fields`、`mention`、`note` | 标题 + 正文 + 宽字段列表，适合日报/摘要 |
 

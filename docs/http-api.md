@@ -38,8 +38,10 @@
 
 - `template`：`alert`（默认）| `simple` | `report`，字段与必填规则见
   [`templates.md`](./templates.md)。
-- `mention` 只接受 `[A-Za-z0-9_-]`；渲染为 note 里的 `lark_md` 元素
-  `<at id="…"></at>`（`plain_text` 不解析 at）；非法字符 400。
+- `mention` 只接受 `[A-Za-z0-9_-]`；渲染为 v2 `markdown` 元素里的 `<at id="…"></at>`
+  （`plain_text` 不解析 at）；脚注用同一元素的 `<font color='grey'>…</font>`；非法字符 400。
+  卡片线格式必须是合法 JSON 2.0：不得携带 v1 专有的 `config.wide_screen_mode`，也不得使用
+  已废弃的 `note` 标签（两者都会被飞书以 11246 拒绝，M5 修复）。
 - `level` 只接受小写五值；`idempotency_key` 1–200 字符；`fields[].label/value` 非空。
 - `channel` 预留；M1/M2 只支持单一默认 webhook，多机器人路由另立里程碑。
 
@@ -69,8 +71,9 @@
 ```
 
 - 要求 `card.schema == "2.0"`、`card.header.template ∈ {blue, green, orange, red, carmine}`。
-- 递归白名单：`tag ∈ {div, note, hr, markdown, plain_text, lark_md}`；
-  拒绝 `button` / `action` / `image` / `img` / `open_url` / `url` / `href`；超限 400 `raw_card_invalid`。
+- 递归白名单：`tag ∈ {div, hr, markdown, plain_text, lark_md}`；
+  拒绝 `button` / `action` / `image` / `img` / `open_url` / `url` / `href` 与 v2 已废弃的
+  `note`（M5 起返回 400 `raw_card_invalid`）；超限 400 `raw_card_invalid`。
 - 通过后包成 `{"msg_type":"interactive","card": …}` 发送。
 
 ### GET /healthz
