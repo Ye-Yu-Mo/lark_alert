@@ -1,4 +1,6 @@
 ---
+sha: 4260f54acb61447e1afcc12d1e96d5f0b0226f6b
+status: accepted
 tdd: false
 ---
 
@@ -140,17 +142,17 @@ tdd: false
 
 ## 3. 验收标准
 
-- [ ] README 同时包含 `127.0.0.1:18888`、`POST /v1/card`、`POST /v1/text`、`/healthz`、
+- [x] README 同时包含 `127.0.0.1:18888`、`POST /v1/card`、`POST /v1/text`、`/healthz`、
       `fallback=direct`，并明确 CLI/Python 本地优先、webhook 仅 fallback。
-- [ ] README 有 Orca automation 小节，明确「Orca 只调度、不在 Orca 保存 webhook/token」。
-- [ ] `docs/deploy.md` 有鉴权判定表与 CLI 降级矩阵；`docs/runbook.md` 有 429/5xx/stopped 排障
+- [x] README 有 Orca automation 小节，明确「Orca 只调度、不在 Orca 保存 webhook/token」。
+- [x] `docs/deploy.md` 有鉴权判定表与 CLI 降级矩阵；`docs/runbook.md` 有 429/5xx/stopped 排障
       与幂等/审计说明；`docs/operations.md` 有过期 M3 表述修正与 Orca 小节。
-- [ ] 三份 docs 不再出现「部署单元在 M3」「见 M3」这类过期表述。
-- [ ] `examples/python_local_http.py` 与 `examples/orca_automation_notify.sh` 语法检查通过，
+- [x] 三份 docs 不再出现「部署单元在 M3」「见 M3」这类过期表述。
+- [x] `examples/python_local_http.py` 与 `examples/orca_automation_notify.sh` 语法检查通过，
       且不含真实 webhook URL / secret / token。
-- [ ] `docs/http-api.md`、`src/**`、`tests/**`、`Cargo.toml`、`Cargo.lock` 零 diff。
-- [ ] CHANGELOG `0.3.0` 有本次 Docs 条目，版本仍是「未发布」。
-- [ ] `git diff --name-only` 未超出 §0.1 影响文件。
+- [x] `docs/http-api.md`、`src/**`、`tests/**`、`Cargo.toml`、`Cargo.lock` 零 diff。
+- [x] CHANGELOG `0.3.0` 有本次 Docs 条目，版本仍是「未发布」。
+- [x] `git diff --name-only` 未超出 §0.1 影响文件。
 
 ## 4. 证据要求
 
@@ -172,3 +174,10 @@ evidence_run(repo="lark_alert", milestone="M4",
   经用户批准后提交。
 - **不要 push**。当前 remote 为 `https://github.com/Ye-Yu-Mo/lark_alert.git`、分支 `master`；
   GitHub 同步由 main 在用户授权后执行。
+
+## 验收记录
+
+- 2026-12-11T03:15:55.122Z **通过** by plan — head 4260f54a (dirty)
+  - 依据: python3 -m py_compile examples/python_local_http.py && bash -n examples/orca_automation_notify.sh && git diff --check -- . ':(exclude)TODO-M4.md' && echo M4_DOCS_EVIDENCE_OK (exit 0)
+  - 说明: 状态修复验收：M4 文档已提交 4260f54 并 push；canonical 证据 E1 exit 0（py_compile / bash -n / git diff --check）；7 文件范围与零代码/契约改动均已在前次验收确认。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
