@@ -71,6 +71,23 @@
 - `tests/units_check.sh`：systemd 字段断言、plutil lint、日志路径不含 Documents。
 - `docs/deploy.md`、`docs/runbook.md`；CI 增加部署单元检查。
 
+### Docs
+
+- README：新增「快速开始与调用顺序」，写明 `lark-alertd` 默认监听 `127.0.0.1:18888`、
+  `POST /v1/card`、`POST /v1/text`、`GET /healthz`；CLI 与 Python/Rust 新调用方优先走
+  本地服务（HTTP/CLI），库直发 webhook 保留为兼容/兜底；修正过期 M3 表述与 crates.io
+  版本说明。
+- README 与 `docs/operations.md`：新增 Orca automation 集成说明——Orca 只做调度，
+  不在 automation 配置、任务描述、命令参数或终端环境变量里保存 webhook URL / secret /
+  Bearer token，凭证只放在 600 的 `~/.config/lark-alert/config.toml`。
+- `docs/deploy.md`：补鉴权判定表、`idempotency_key` 语义（作用域 / 只缓存成功 /
+  重启丢失）与 CLI 降级矩阵；部署现状更新为「单元与脚本已交付，远端操作由 ops 走
+  `ops_request`」。
+- `docs/runbook.md`：补 429/5xx/stopped/busy/timeout 的 CLI 退出码与降级表、
+  `idempotency_key` 重放排障、审计 JSONL 字段与保留/脱敏说明。
+- 示例：新增 `examples/python_local_http.py`（标准库本地 HTTP）与
+  `examples/orca_automation_notify.sh`（Orca 调度最小脚本，不含任何凭证）。
+
 ### Changed
 
 - 版本升到 `0.3.0`（Python 与 Rust 对齐）。

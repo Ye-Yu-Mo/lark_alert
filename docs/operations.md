@@ -1,6 +1,7 @@
 # `lark-alertd` 运维手册
 
-本文件覆盖 M2 的本地服务；部署单元（systemd/launchd）与跨机启用见 M3。
+本文件覆盖 `lark-alertd` 的日常运维；部署单元（systemd/launchd）、安装、升级与回滚见
+[`deploy.md`](./deploy.md)，故障与急停见 [`runbook.md`](./runbook.md)。
 
 ## 启动与停止
 
@@ -72,6 +73,19 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
 - 写审计失败只在 stderr 告警，不影响发送。
 - 保留 `retain_days`（默认 14）天，日切时清理更早的文件。
 
+## 被调度器（Orca）调用
+
+- **Orca 只做调度**：按时间或事件触发 automation，执行一个脚本；脚本内部调用 `lark-alert`
+  CLI（或直接 POST `127.0.0.1:18888`），鉴权、去重、限频、审计全部由本机 `lark-alertd`
+  完成。示例见 [`../examples/orca_automation_notify.sh`](../examples/orca_automation_notify.sh)。
+- **权限边界**：Orca 不是可信凭证存储。不要在 automation 配置、任务描述、命令参数或终端
+  环境变量里保存 webhook URL / secret / Bearer token；这些值只放在本机 600 的
+  `~/.config/lark-alert/config.toml`。
+- **故障边界**：调度失败先看 automation 脚本退出码与 `lark-alert` 的 exit code
+  （0/2–7，见 [`http-api.md`](./http-api.md)），再看 `/healthz`（`ok`、`stopped`、
+  `config.reload_ok`、队列）与当天审计 JSONL。daemon 不可用时 CLI 仍按「本地优先」规则
+  自动 `fallback=direct`（503 `stopped` 除外），Orca 侧不需要也不应该持有凭证。
+
 ## 排查表
 
 | 现象 | 可能原因 | 处理 |
@@ -101,5 +115,5 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
 - **at-least-once**：handler 超时（504）时后台线程可能仍在发送并最终成功；调用方重试
   可能重复。需要严格一次时用 `idempotency_key`，但去重表在进程内，重启后失效。
 - 去重只缓存成功；失败可用同 key 重试。
-- 收到 429/5xx 的 CLI 是否降级由 M1 的 `--no-fallback` 控制；daemon 自身不降级。
+- 收到 429/5xx 的 CLI 是否降级由 `--no-fallback` 控制；daemon 自身不降级。
 - 只支持单一默认 webhook；多机器人路由未实现。

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Ye-Yu-Mo/lark_alert/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-Yu-Mo/lark_alert/actions/workflows/ci.yml)
 
-生产可用的飞书自定义机器人 Webhook 通知库。核心逻辑使用 Rust 实现，并通过 PyO3/maturin 直接打包为 Python 扩展，Rust 项目和 Python 项目可以共用同一套 API 风格与消息样式。
+本仓提供三件套：Rust/Python 直发库、`lark-alert` 命令行、以及常驻本地的通知服务 `lark-alertd`。核心逻辑用 Rust 实现，并通过 PyO3/maturin 打包为 Python 扩展；日常告警应优先走本地服务（见「快速开始与调用顺序」），直接调用 Webhook 只作为兼容/兜底路径。
 
 ## 特性
 
@@ -38,6 +38,8 @@
 lark_alert = "0.2"
 ```
 
+crates.io 已发布 `0.2.x`；本地工作区当前是 `0.3.0`，含 `cli` / `service` feature，**尚未发布**。
+
 ### Python
 
 从源码构建 wheel：
@@ -55,7 +57,58 @@ uv sync --extra dev
 uv run maturin develop
 ```
 
+## 快速开始与调用顺序
+
+`lark-alertd` 是每台机器常驻的本地通知服务，默认监听 `127.0.0.1:18888`，对外提供：
+
+- `POST /v1/card`：模板卡片（`alert` / `simple` / `report`）
+- `POST /v1/text`：纯文本
+- `POST /v1/raw-card`：仅当配置 `allow_raw_card = true` 时启用
+- `GET /healthz`：健康与队列状态
+
+**调用顺序固定为本地优先**：
+
+1. 生产脚本、cron、Orca automation 一律调用 `lark-alert` CLI（或直接 POST `127.0.0.1:18888`）。
+2. CLI 默认先 POST 本地 daemon；只有在**连接失败、429、5xx** 且配置里有 `webhook_url`
+   且未加 `--no-fallback` 时，才降级直发飞书，并在 stderr 打印 `fallback=direct`。
+3. `503 stopped` 是人工急停，**不降级**，CLI 退出码 7。
+4. Python/Rust **新调用方**优先用本地 HTTP/CLI；库的 `LarkAlert::send_card` 直发 webhook
+   保留，但属于**兼容/兜底**，不是本地优先路径。
+
+构建 daemon 并起服务：
+
+```bash
+# 构建 daemon（feature、bin 与 Cargo.toml 一致）
+cargo build --locked --features service --bin lark-alertd
+
+# 起服务（配置默认 ~/.config/lark-alert/config.toml，文件 600、目录 700）
+./target/debug/lark-alertd --config ~/.config/lark-alert/config.toml
+```
+
+另开一个终端验证：
+
+```bash
+# 健康检查
+curl -s 127.0.0.1:18888/healthz | jq .
+
+# 直接 POST 文本
+curl -s -X POST 127.0.0.1:18888/v1/text \
+  -H 'content-type: application/json' \
+  -d '{"text":"hello from local daemon","service":"lark_alert","node":"dev","level":"info"}'
+
+# 通过 CLI（本地优先，--json 输出机器可读结果）
+cargo build --locked --features cli --bin lark-alert
+./target/debug/lark-alert text "via cli" --service lark_alert --node dev --level info --json
+```
+
+本地优先的 Python 调用示例见 [`examples/python_local_http.py`](examples/python_local_http.py)；
+本机安装成常驻单元见下文「安装与部署」，跨机 token 与回滚见
+[`docs/deploy.md`](docs/deploy.md)。
+
 ## Rust 使用
+
+> 下面演示的 `LarkAlert::send_card` 直接携带 webhook 发送，属于**兼容/兜底**用法。
+> 新调用方请优先走本地 `127.0.0.1:18888`（见上节与 [`docs/http-api.md`](docs/http-api.md)）。
 
 ```rust
 use lark_alert::{Card, LarkAlert, Severity};
@@ -85,6 +138,10 @@ fn main() -> Result<(), lark_alert::LarkAlertError> {
 ```
 
 ## Python 使用
+
+> 这里的 `LarkAlert(...)` 直接携带 webhook 发送，属于**兼容/兜底**用法。新调用方请优先
+> 通过本地服务：见 [`examples/python_local_http.py`](examples/python_local_http.py)（本地 HTTP）
+> 或 `lark-alert` CLI。
 
 ```python
 from lark_alert import Card, LarkAlert, Severity
@@ -116,7 +173,8 @@ card = (
 alert.send_card(card)
 ```
 
-更多示例见 [`examples/python_basic.py`](examples/python_basic.py)。
+更多示例见 [`examples/python_basic.py`](examples/python_basic.py)（库直发）；本地优先调用见
+[`examples/python_local_http.py`](examples/python_local_http.py)。
 
 ## 命令行（CLI）
 
@@ -171,7 +229,8 @@ lark-alert --endpoint http://127.0.0.1:18888 text "via cli" --json
 - 默认只监听回环；跨机需 `allow_lan = true` + Bearer token。
 - 配置 600、目录 700；`STOP` 文件存在时发送端点返回 503，`/healthz` 只报告。
 - 审计 JSONL 默认不记正文，永不记 webhook/secret/token；热更新失败保留旧配置并告警。
-- 停掉 daemon 后 CLI 仍可降级直发；部署单元（systemd/launchd）在 M3。
+- 停掉 daemon 后 CLI 仍可降级直发；部署单元（systemd/launchd）已提供，见
+  [`docs/deploy.md`](docs/deploy.md) 与 [`docs/runbook.md`](docs/runbook.md)。
 
 详见 [`docs/http-api.md`](docs/http-api.md)、[`docs/config.md`](docs/config.md)、
 [`docs/operations.md`](docs/operations.md)。
@@ -196,6 +255,24 @@ bash scripts/smoke_http.sh --endpoint http://127.0.0.1:18888
 安装、跨机 token、升级与回滚见 [`docs/deploy.md`](docs/deploy.md)；日常运维见
 [`docs/runbook.md`](docs/runbook.md)。远端变更只由 `ops@infra` 执行。
 
+### Orca automation
+
+Orca 在这里**只做调度**：按时间或事件触发 automation，执行一个脚本。脚本内部调用
+`lark-alert` CLI（或直接 POST `127.0.0.1:18888`），由本机 `lark-alertd` 统一完成鉴权、
+去重、限频与审计。
+
+- **不要在 Orca 的 automation 配置、任务描述、命令参数或终端环境变量里保存
+  webhook URL / secret / Bearer token**。这些值只放在本机 600 的
+  `~/.config/lark-alert/config.toml`。
+- daemon 不可用时，CLI 仍按「本地优先」规则降级直发（见「快速开始与调用顺序」），
+  Orca 侧不需要也不应该持有凭证。
+- 最小示例：[`examples/orca_automation_notify.sh`](examples/orca_automation_notify.sh)
+  （只调用 CLI，不含任何凭证）。
+
+故障排查顺序：先看 automation 脚本退出码与 `lark-alert` exit code，再看 daemon
+`/healthz` 与审计 JSONL。细节见 [`docs/operations.md`](docs/operations.md) 的
+「被调度器（Orca）调用」小节。
+
 ## 开发与测试
 
 ```bash
@@ -214,6 +291,8 @@ uv run pytest -q
 - [卡片模板与样例](./docs/templates.md)
 - [配置文件与权限](./docs/config.md)
 - [服务运维手册](./docs/operations.md)
+- [部署与升级](./docs/deploy.md)
+- [Runbook（故障/急停/回滚）](./docs/runbook.md)
 - [变更记录](./CHANGELOG.md)
 
 ## License

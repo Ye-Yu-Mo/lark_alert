@@ -77,6 +77,35 @@ lark-alert --direct text "daemon down: manual notification" \
 | 504 `upstream_timeout` | 飞书慢；发送可能仍在后台完成（at-least-once） |
 | 审计缺失 | 检查目录权限；stderr 会打印 audit write failed，发送不受影响 |
 
+### CLI 降级与退出码
+
+| daemon 返回 | 有 `webhook_url` 且未 `--no-fallback` | `--no-fallback` |
+| --- | --- | --- |
+| 连接失败 / 超时 | 降级直发，退出 0（stderr `fallback=direct`） | 退出 6 |
+| 429 `rate_limited` | 降级直发，退出 0 | 退出 5 |
+| 5xx（`busy` / `upstream_error` / `upstream_timeout`） | 降级直发，退出 0 | 退出 6 |
+| 503 `stopped`（人工急停） | **不降级**，退出 7 | 不降级，退出 7 |
+| 400 / 401 / 403 | 不降级，退出 3 / 4 | 同左 |
+
+### 幂等 `idempotency_key` 排障
+
+- 同 key 重放返回 200 `deduplicated=true` 与原 `request_id`：第一次已经发送成功，本次没有重发。
+- 同 key / 同内容指纹的并发请求只允许一个发送，其余立即 503 `busy`；退避重试后可拿到 replay。
+- 去重表在进程内、只缓存成功、默认 TTL 600s；daemon 重启后同 key 会再发一次。
+  需要严格一次时由调用方持久化 key 与发送结果。
+- 想重新发送就要换 `idempotency_key`；复用旧 key 不会重发。
+
+### 审计 JSONL
+
+- 位置 `~/.local/state/lark-alert/audit-YYYY-MM-DD.jsonl`（目录 700、文件 600、UTC 日切），
+  保留 `retain_days`（默认 14）天。
+- 字段：`ts, request_id, source_ip, token, endpoint, template, service, node, level,
+  idempotency_key, deduplicated, outcome, http_status, feishu_code, attempts, latency_ms,
+  content_sha256, content_bytes`；`include_content=true` 时另有 `content`；
+  `config_reload_failed` 另有 `error`。
+- 默认不记正文；**永不记** webhook URL、secret、Bearer token（`token` 只是 name）。
+- 只看失败：`jq -c 'select(.outcome!="sent")' ~/.local/state/lark-alert/audit-*.jsonl`。
+
 ## 6. 升级 / 回滚 / 卸载
 
 - 升级：解包新产物 → 停 daemon → 备份并替换 `~/.local/bin/lark-alert{,d}` → 启动 →

@@ -3,8 +3,8 @@
 `lark-alertd` 是每台机器本地的通知服务。部署单元只面向**本机用户**（systemd user /
 launchd），不开放公网、不做 TLS、不做多 webhook。
 
-- 本仓的 M3 **不执行任何远端变更**。leaf / xiaoxin / MacBook Air 的实际安装、启停由
-  `ops@infra` 走 `ops_request → 用户批准 → ops_apply`。
+- 部署单元（systemd user / launchd）与安装、冒烟、打包脚本均已提供；实际安装、启停
+  由 `ops@infra` 走 `ops_request → 用户批准 → ops_apply`，本仓的 plan/todo 不执行远端变更。
 - 版本保持 `0.3.0`；发布 tag 由用户另行决定。
 - 目标平台：Linux（leaf / xiaoxin）用 `systemd --user`；macOS（Air）用 `launchd`。
 
@@ -64,8 +64,37 @@ bind = "192.168.0.109:18888"   # 只允许回环/私网
 ```
 
 - 每台机器使用独立 token，name 会进审计；值只放在 600 的配置里。
-- 非回环来源没有 token → 403/401；`require_token = true` 时回环也要 token。
 - 不允许 `0.0.0.0` / `::` / 公网地址。
+
+### 鉴权判定表
+
+| 来源 | `allow_lan` | `require_token` | 结果 |
+| --- | --- | --- | --- |
+| 回环（`127.0.0.1` / `::1`） | 任意 | `false` | 免 token |
+| 回环 | 任意 | `true` | 必须 `Authorization: Bearer <token>` |
+| 非回环（私网） | `false` | 任意 | 403 `forbidden` |
+| 非回环（私网） | `true` | 任意 | 必须 Bearer token；缺失/错误 401 `unauthorized` |
+
+`allow_lan = true` 必须配置非空 `tokens`；token 值只放配置，审计只记 name。
+
+### 幂等 `idempotency_key`
+
+- 作用域 = **token 身份（`name`，回环为 `loopback`）+ `idempotency_key`**，默认 TTL 600s。
+- 只缓存成功；失败可用同 key 重试。重放返回 200 `deduplicated=true` 与原 `request_id`。
+- 同 key / 同内容指纹的并发请求只放一个发送，另一个立即 503 `busy`（可重试后拿到 replay）。
+- 去重表在**进程内**，daemon 重启后丢失，同 key 会再发一次；需要严格一次时由调用方持久化。
+
+### CLI 降级矩阵
+
+| daemon 返回 | 有 `webhook_url` 且未 `--no-fallback` | 加 `--no-fallback` |
+| --- | --- | --- |
+| 连接失败 / 超时 | 降级直发，stderr `fallback=direct`，退出 0 | 退出 6 |
+| 429 `rate_limited` | 降级直发，退出 0 | 退出 5 |
+| 5xx（`busy` / `upstream_error` / `upstream_timeout`） | 降级直发，退出 0 | 退出 6 |
+| 503 `stopped`（人工急停） | **不降级**，退出 7 | 不降级，退出 7 |
+| 400 / 401 / 403 | 不降级，退出 3 / 4 | 同左 |
+
+CLI 默认先 POST 本地 daemon；`--direct` 直接跳过 HTTP。
 
 ## 3. 启用与验证
 
@@ -156,7 +185,7 @@ lark-alert --direct text "rollback check" --config ~/.config/lark-alert/config.t
 
 ## 7. 本机演练记录（由用户/ops 回填）
 
-M3 只提供文件与命令，以下在交接后执行并记录结果：
+部署单元与脚本已提供；以下由用户/ops 在交接后执行并记录结果：
 
 | 主机 | 操作 | 结果 | 日期 |
 | --- | --- | --- | --- |
@@ -168,4 +197,4 @@ M3 只提供文件与命令，以下在交接后执行并记录结果：
 ## 8. 交接
 
 给 `main`/`ops` 的信息应包含：commit、target、产物 sha256、每台目标机、配置差异
-（token/webhook 只说明字段，不发值）、验证命令、回滚命令。M3 本身不执行远端命令。
+（token/webhook 只说明字段，不发值）、验证命令、回滚命令。本仓本身不执行远端命令。
