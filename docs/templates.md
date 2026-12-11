@@ -7,7 +7,8 @@
 - `level` 只接受小写 `info` / `success` / `warning` / `error` / `critical`，默认 `info`。
   颜色映射复用 `Severity::color()`：`info=blue`、`success=green`、`warning=orange`、
   `error=red`、`critical=carmine`。
-- `mention` 只允许 `[A-Za-z0-9_-]`，统一追加到卡片 note：`<at id="…"></at>`。
+- `mention` 只允许 `[A-Za-z0-9_-]`，与脚注一起放进卡片底部的 v2 `markdown` notation 元素：
+  `<at id="…"></at>`。
 - 未知字段一律拒绝（400 `invalid_request`），避免拼写错误静默丢字段。
 
 ## 字段表
@@ -22,12 +23,13 @@
 | `timestamp` | 可选（默认当前 UTC） | 不渲染 | 不渲染 | 告警时间 |
 | `summary` | 可选 | 不渲染 | 不渲染 | 正文前的一句话摘要 |
 | `fields` | 可选 | 不渲染 | 可选 | `label`/`value`/`wide` 列表；`report` 一律 `is_short=false` |
-| `mention` | 可选 | 可选 | 可选 | 追加到 note 的 `<at>` |
+| `mention` | 可选 | 可选 | 可选 | 与脚注一起放进底部 `markdown` notation 元素的 `<at>` |
 | `details` | 可选 | 不渲染 | 不渲染 | 分割线后的详情 |
-| `note` | 可选 | 可选 | 可选 | 底部脚注：文本用 `plain_text`，mention 用 `lark_md` |
+| `note` | 可选 | 可选 | 可选 | 底部脚注：`markdown` + `text_size=notation`，灰字 `<font color='grey'>` |
 
 `alert` 直接复用库的 `Card` builder，因此输出与 `Card::to_message()` 逐字节一致：
-摘要 → 正文 → 字段（服务/节点/环境/时间 + 自定义）→ 自定义元素 → 分割线 + 详情 → note。
+摘要 → 正文 → 字段（服务/节点/环境/时间 + 自定义）→ 自定义元素 → 分割线 + 详情 →
+脚注/mention（`markdown` notation）。
 
 ## 样例
 
@@ -65,7 +67,6 @@
   "msg_type": "interactive",
   "card": {
     "schema": "2.0",
-    "config": {"wide_screen_mode": true},
     "header": {
       "template": "red",
       "title": {"tag": "plain_text", "content": "A股日更失败"}
@@ -86,11 +87,9 @@
         {"tag": "hr"},
         {"tag": "div", "text": {"tag": "lark_md", "content": "补跑 daily.sh 可自愈"}},
         {
-          "tag": "note",
-          "elements": [
-            {"tag": "plain_text", "content": "lark_alert 自动生成"},
-            {"tag": "lark_md", "content": "<at id=\"ou_abc123\"></at>"}
-          ]
+          "tag": "markdown",
+          "text_size": "notation",
+          "content": "<font color='grey'>lark_alert 自动生成</font> <at id=\"ou_abc123\"></at>"
         }
       ]
     }
@@ -122,7 +121,6 @@
   "msg_type": "interactive",
   "card": {
     "schema": "2.0",
-    "config": {"wide_screen_mode": true},
     "header": {
       "template": "green",
       "title": {"tag": "plain_text", "content": "Deploy"}
@@ -131,8 +129,9 @@
       "elements": [
         {"tag": "div", "text": {"tag": "lark_md", "content": "deploy finished: v1.2.3"}},
         {
-          "tag": "note",
-          "elements": [{"tag": "plain_text", "content": "node=leaf"}]
+          "tag": "markdown",
+          "text_size": "notation",
+          "content": "<font color='grey'>node=leaf</font>"
         }
       ]
     }
@@ -168,7 +167,6 @@
   "msg_type": "interactive",
   "card": {
     "schema": "2.0",
-    "config": {"wide_screen_mode": true},
     "header": {
       "template": "blue",
       "title": {"tag": "plain_text", "content": "日报 2026-12-09"}
@@ -184,8 +182,9 @@
           ]
         },
         {
-          "tag": "note",
-          "elements": [{"tag": "plain_text", "content": "自动生成"}]
+          "tag": "markdown",
+          "text_size": "notation",
+          "content": "<font color='grey'>自动生成</font>"
         }
       ]
     }
@@ -193,17 +192,18 @@
 }
 ```
 
-## mention 与 note
+## mention 与脚注
 
 - `mention` 只允许 `[A-Za-z0-9_-]`；非法字符返回 400 `invalid_request`
   （字段 `fields.mention[i]`）。
-- 脚注文本与 mention **必须分开放**：文本用 `tag=plain_text`，mention 用 `tag=lark_md`。
-  飞书只在 markdown 里解析 `<at id="…"></at>`，放进 `plain_text` 会原样显示、@ 不生效。
-- 同一个 note 最多两个元素：有文本时先 `plain_text`，有 mention 时再追加 `lark_md`：
-  `{"tag":"note","elements":[{"tag":"plain_text","content":"脚注"},{"tag":"lark_md","content":"<at id=\"ou_x\"></at>"}]}`。
-- 只有 mention、没有文本时，note 只含一个 `lark_md` 元素。
-- `alert` 模板的 `Card::note()` 只能产出 `plain_text`，因此 mention 是在卡片 JSON 渲染完成后
-  追加到 note 元素里；`Card` 的序列化输出本身不变。
+- JSON 2.0 已移除 `note` 标签。脚注与 mention **共用同一个 `markdown` 元素**：
+  `text_size=notation`，脚注文本用 `<font color='grey'>…</font>`，mention 用
+  `<at id="…"></at>`（飞书只在 markdown 里解析 at）。
+  有文本有 mention：`{"tag":"markdown","text_size":"notation","content":"<font color='grey'>脚注</font> <at id=\"ou_x\"></at>"}`。
+- 只有脚注、没有 mention 时，内容只含灰字字体标签；只有 mention、没有脚注时，
+  内容只含 `<at>`，不发明灰字。
+- `alert` 模板的 `Card::note()` 产出同一个 notation 元素，mention 在渲染完成后合并进该元素；
+  `Card` 的序列化输出与 `to_message()` 一致。
 
 ## 文本消息
 

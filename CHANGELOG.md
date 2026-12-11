@@ -25,8 +25,8 @@
   `ErrorCode` / `HealthResponse`），未知字段拒绝，错误码与 HTTP status 固定映射。
   `POST /v1/text` 的 `service` / `node` / `level` 为可选审计元数据，不改变文本外观。
 - **模板渲染 `src/templates.rs`**：`alert`（复用 `Card` builder，输出与
-  `Card::to_message()` 一致）/ `simple` / `report`；mention 统一追加到 note，
-  不使用 emoji。
+  `Card::to_message()` 一致）/ `simple` / `report`；mention 与脚注共用底部
+  `markdown` notation 元素，不使用 emoji。
 - **`lark-alert` CLI（feature `cli`）**：`text` / `card` / `health` 子命令；默认 POST
   本地 `lark-alertd`，服务不可达、429 或 5xx 时降级直发（`--no-fallback` 关闭）；
   `--direct` 跳过 HTTP；`--json` 输出机器可读结果；退出码 0/2/3/4/5/6/7。
@@ -53,7 +53,7 @@
   永不记 webhook/secret/token；写失败不阻断发送。
 - **热更新（D25）**：mtime 或 SIGHUP 重载；失败保留旧配置、审计 `config_reload_failed`、
   `healthz.config.reload_ok=false`。
-- **受限 raw card**：`allow_raw_card` 默认关闭；只允许 `div/note/hr/markdown/plain_text/lark_md`。
+- **受限 raw card**：`allow_raw_card` 默认关闭；只允许 `div/hr/markdown/plain_text/lark_md`。
 - `LarkAlert::send_with_stats` 返回 `SendStats { attempts, elapsed_ms }`；`send` 语义不变。
 - 文档：`docs/operations.md`；`http-api.md` / `config.md` 定稿；CI 增加
   `--features "cli service"` 的 test/clippy。
@@ -87,6 +87,20 @@
   `idempotency_key` 重放排障、审计 JSONL 字段与保留/脱敏说明。
 - 示例：新增 `examples/python_local_http.py`（标准库本地 HTTP）与
   `examples/orca_automation_notify.sh`（Orca 调度最小脚本，不含任何凭证）。
+
+### Fixed（M5：卡片 JSON 2.0 合法化）
+
+- **修复飞书 11246 `create message content fail`**：三套模板此前声明
+  `schema: "2.0"` 却携带 v1 专有的 `config.wide_screen_mode`，脚注还使用 v2 已废弃的
+  `note` 标签（子错误 200861），导致 leaf daemon 的全部卡片发送被拒。
+  - 卡片不再输出 `config`；脚注改为
+    `{"tag":"markdown","text_size":"notation","content":"<font color='grey'>…</font>"}`，
+    mention 的 `<at id="…"></at>` 合并进同一元素。
+  - `POST /v1/raw-card` 白名单移除 `note`，含 `note` 的 raw card 直接 400
+    `raw_card_invalid`；11246 按业务错误返回 502 `upstream_business_error` +
+    `feishu_code`，不重试。
+  - 同步 `docs/templates.md`、`docs/message-schema.md`、`docs/http-api.md`、
+    `docs/runbook.md`、`docs/operations.md` 的样例与排障说明。
 
 ### Changed
 

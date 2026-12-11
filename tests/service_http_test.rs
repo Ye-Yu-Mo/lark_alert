@@ -407,6 +407,56 @@ async fn raw_card_is_disabled_by_default_and_whitelisted_when_enabled() {
     let response = support::post(&base, "/v1/raw-card", &link, &[]);
     assert_eq!(response.status, 400);
     assert_eq!(response.body["error"]["code"], "raw_card_invalid");
+
+    // `note` was removed from JSON 2.0; allowing it only defers the failure to
+    // Feishu's 11246 validation, so the whitelist must reject it up front.
+    let note = json!({
+        "card": {
+            "schema": "2.0",
+            "header": {"template": "blue"},
+            "body": {"elements": [{"tag": "note", "elements": [{"tag": "plain_text", "content": "x"}]}]}
+        }
+    });
+    let response = support::post(&base, "/v1/raw-card", &note, &[]);
+    assert_eq!(response.status, 400, "body={}", response.body);
+    assert_eq!(response.body["error"]["code"], "raw_card_invalid");
+    assert!(
+        response.body["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("note"),
+        "error should name the rejected tag: {}",
+        response.body
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn feishu_11246_is_a_business_error_and_is_not_retried() {
+    // Default `[dur].max_retries` is 3. A content-validation code such as
+    // 11246 can never succeed on retry, so it must reach Feishu exactly once.
+    let (mock, _temp, _server, base) = start("", |_| {
+        support::feishu_business(11246, "create message content fail")
+    })
+    .await;
+
+    let response = support::post(
+        &base,
+        "/v1/card",
+        &json!({
+            "template": "alert",
+            "fields": {
+                "service": "market_data",
+                "node": "leaf",
+                "markdown": "**boom**",
+                "level": "error"
+            }
+        }),
+        &[],
+    );
+    assert_eq!(response.status, 502, "body={}", response.body);
+    assert_eq!(response.body["error"]["code"], "upstream_business_error");
+    assert_eq!(response.body["error"]["feishu_code"], 11246);
+    assert_eq!(mock.hits(), 1, "11246 must not be retried");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

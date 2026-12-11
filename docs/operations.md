@@ -93,11 +93,11 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
 | 401 `unauthorized` | 缺/错 Bearer token | 检查 `tokens` 与调用方 header |
 | 403 `forbidden` | 非回环且 `allow_lan=false`，或 raw card 关闭 | 改来源或配置 |
 | 400 `invalid_request` | 未知字段、缺必填、level 大小写不对 | 对照 `docs/http-api.md` / `templates.md` |
-| 400 `raw_card_invalid` | 元素不在白名单、schema/header 不对 | 只用 `div/note/hr/markdown/plain_text/lark_md` |
+| 400 `raw_card_invalid` | 元素不在白名单、schema/header 不对 | 只用 `div/hr/markdown/plain_text/lark_md` |
 | 413 `payload_too_large` | body > `max_body_bytes` | 缩小请求 |
 | 429 `rate_limited` | 超过每 token/全局限频 | 按 `Retry-After` 重试；调 `[rate_limit]` |
 | 502 `upstream_error` | 飞书 HTTP/网络失败（重试后） | 看 `attempts`/`http_status`，稍后重试 |
-| 502 `upstream_business_error` | 飞书 `code != 0` | 看 `feishu_code`；常见 11232 限流、19001 签名 |
+| 502 `upstream_business_error` | 飞书 `code != 0` | 看 `feishu_code`；常见 11232 限流、19001 签名、11246 卡片内容非法（v1 遗留 `config.wide_screen_mode`/`note`，0.3.0 起修复；`healthz.sent` 不增长而 `failed` 增长即命中） |
 | 503 `busy` | 发送队列满，或同 key/同内容请求在途 | 稍后重试（会 replay 或重新发送） |
 | 503 `stopped` | STOP 文件存在 | 确认后删除 |
 | 504 `upstream_timeout` | 超过 `total_deadline_secs` | 飞书慢；发送可能仍在后台完成 |

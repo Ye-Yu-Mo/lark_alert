@@ -119,7 +119,6 @@ fn card_payload(color: &str, title: &str, elements: Vec<Value>) -> Value {
         "msg_type": "interactive",
         "card": {
             "schema": "2.0",
-            "config": {"wide_screen_mode": true},
             "header": {
                 "template": color,
                 "title": {"tag": "plain_text", "content": title}
@@ -133,26 +132,32 @@ fn div_markdown(content: String) -> Value {
     json!({"tag": "div", "text": {"tag": "lark_md", "content": content}})
 }
 
-/// Build the note element.
+/// Build the footnote element.
 ///
-/// The footnote text stays `plain_text`; mentions go into a separate `lark_md`
-/// element because Feishu only parses `<at id="…"></at>` inside markdown.
+/// JSON 2.0 removed the `note` tag, so the footnote and any mentions share one
+/// `markdown` element with `text_size: "notation"`. The footnote text is grey
+/// via `<font color='grey'>…</font>`; mentions use `<at id="…"></at>`, which
+/// only renders inside markdown.
 fn note_payload(note: Option<&str>, mentions: &[String]) -> Option<Value> {
-    let mut elements = Vec::new();
+    let mut parts = Vec::new();
     if let Some(note) = note {
         if !note.is_empty() {
-            elements.push(json!({"tag": "plain_text", "content": note}));
+            parts.push(format!("<font color='grey'>{note}</font>"));
         }
     }
     if !mentions.is_empty() {
-        elements.push(json!({"tag": "lark_md", "content": at_tags(mentions)}));
+        parts.push(at_tags(mentions));
     }
 
-    if elements.is_empty() {
+    if parts.is_empty() {
         None
     } else {
-        Some(json!({"tag": "note", "elements": elements}))
+        Some(notation_payload(&parts.join(" ")))
     }
+}
+
+fn notation_payload(content: &str) -> Value {
+    json!({"tag": "markdown", "text_size": "notation", "content": content})
 }
 
 fn at_tags(mentions: &[String]) -> String {
@@ -163,22 +168,27 @@ fn at_tags(mentions: &[String]) -> String {
         .join(" ")
 }
 
-/// `Card::note()` can only emit `plain_text`, so for the `alert` template the
-/// mentions are appended to the rendered card JSON after the builder runs.
-/// The `Card` serializer itself is untouched.
+/// `Card::note()` renders a footnote as its own notation element, so for the
+/// `alert` template the mentions are merged into that element (or appended as
+/// a mention-only notation element when there is no note).
 fn attach_mentions(value: &mut Value, mentions: &[String]) {
     if mentions.is_empty() {
         return;
     }
-    let element = json!({"tag": "lark_md", "content": at_tags(mentions)});
+    let mentions = at_tags(mentions);
 
     if let Some(elements) = value["card"]["body"]["elements"].as_array_mut() {
-        if let Some(note) = elements.iter_mut().find(|element| element["tag"] == "note") {
-            if let Some(note_elements) = note["elements"].as_array_mut() {
-                note_elements.push(element);
-                return;
+        if let Some(note) = elements
+            .iter_mut()
+            .find(|element| element["tag"] == "markdown" && element["text_size"] == "notation")
+        {
+            if let Some(content) = note["content"].as_str() {
+                note["content"] = Value::String(format!("{content} {mentions}"));
+            } else {
+                note["content"] = Value::String(mentions);
             }
+            return;
         }
-        elements.push(json!({"tag": "note", "elements": [element]}));
+        elements.push(notation_payload(&mentions));
     }
 }

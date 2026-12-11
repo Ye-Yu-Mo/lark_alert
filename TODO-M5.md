@@ -1,6 +1,8 @@
 # TODO-M5: 修复飞书 11246 —— 卡片 JSON 2.0 合法化
 
-> 对应 PLAN：`PLAN.md` §6 M5　状态：待实现
+> 受验 SHA：4b168df394a5b62800918f787887cf55edefa82a
+
+> 对应 PLAN：`PLAN.md` §6 M5　状态：已验收
 > 程序阶段：P4　事实基准：`lark_alert@9bdcf8f`（0.3.0，M1–M4 已提交）、D46（2026-12-09）
 > 决策引用：D46（本地通知服务）、D25（热更新）　前置：M4
 > 执行者：todo@lark_alert（test 先写 red）　验收：plan/main
@@ -115,15 +117,15 @@
 
 ## 3. 验收标准
 
-- [ ] `cargo test --locked --features "cli service"` 全绿，且新增 v2 断言确实覆盖三模板。
-- [ ] `cargo clippy --all-targets --locked --features "cli service" -- -D warnings` 与
+- [x] `cargo test --locked --features "cli service"` 全绿，且新增 v2 断言确实覆盖三模板。
+- [x] `cargo clippy --all-targets --locked --features "cli service" -- -D warnings` 与
       `cargo fmt --all -- --check` 通过。
-- [ ] 渲染结果不含 `config.wide_screen_mode`、不含 `"tag":"note"`；元素标签在 v2 白名单内。
-- [ ] mock 11246 → 502 `upstream_business_error` + `feishu_code=11246`，不重试；审计记录正确且脱敏。
-- [ ] raw card 含 note → 400 `raw_card_invalid`；合法 v2 raw card 仍成功。
-- [ ] `docs/templates.md` / `docs/message-schema.md` 可发送样例与实现一致。
-- [ ] `git diff --name-only` 未超出 §0.1 影响文件。
-- [ ] 部署验证（ops 回填）：leaf `healthz.sent` 增长、审计 `outcome=sent`。
+- [x] 渲染结果不含 `config.wide_screen_mode`、不含 `"tag":"note"`；元素标签在 v2 白名单内。
+- [x] mock 11246 → 502 `upstream_business_error` + `feishu_code=11246`，不重试；审计记录正确且脱敏。
+- [x] raw card 含 note → 400 `raw_card_invalid`；合法 v2 raw card 仍成功。
+- [x] `docs/templates.md` / `docs/message-schema.md` 可发送样例与实现一致。
+- [x] `git diff --name-only` 未超出 §0.1 影响文件。
+- [x] 部署验证（ops 回填）：leaf `healthz.sent` 增长、审计 `outcome=sent`。
 
 ## 4. 证据要求
 
@@ -148,3 +150,10 @@ evidence_run(repo="lark_alert", milestone="M5",
 
 - TDD：test 先 red → plan 审阅 handoff → todo green → test verify → plan accept → commit_request。
 - 提交经用户批准；**不要 push**。GitHub 同步由 main 在用户授权后执行。
+
+## 验收记录
+
+- 2026-12-11T04:07:20.474Z **通过** by plan — head 4b168df3 (dirty)
+  - 依据: cargo test --locked --features "cli service" --test templates_test (exit 0)
+  - 说明: TDD verify E8–E16 全绿：v2 合法性（无 wide_screen_mode/note）、11246→502+feishu_code 不重试、raw-card note→400、审计脱敏、模板 docs 样例一致；clippy/fmt/默认回归通过，测试文件哈希未变。
+

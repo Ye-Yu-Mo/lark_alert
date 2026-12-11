@@ -116,8 +116,26 @@ fn report_sample_matches_docs() {
     );
 }
 
+/// The footnote and any mention share one v2 `markdown` element with
+/// `text_size: "notation"`. `tag=note` is removed in JSON 2.0.
+fn notation_element(value: &Value) -> &Value {
+    value["card"]["body"]["elements"]
+        .as_array()
+        .expect("card.body.elements")
+        .iter()
+        .find(|element| element["tag"] == "markdown" && element["text_size"] == "notation")
+        .unwrap_or_else(|| {
+            panic!("expected a v2 markdown notation element for the footnote/mention: {value}")
+        })
+}
+
 #[test]
 fn alert_renders_through_the_library_card_builder() {
+    // Compare without a mention so the assertion does not depend on how
+    // `attach_mentions` merges the `<at>` into the notation element.
+    let mut request = alert_request();
+    request.fields.mention.clear();
+
     let expected_card = Card::new(
         "market_data",
         "leaf",
@@ -132,20 +150,24 @@ fn alert_renders_through_the_library_card_builder() {
     .note("lark_alert 自动生成")
     .to_message();
 
-    // The mention is added after the builder: `Card::note()` is plain_text,
-    // and Feishu only parses `<at>` in `lark_md`.
-    let mut expected = serde_json::to_value(expected_card).unwrap();
-    let elements = expected["card"]["body"]["elements"].as_array_mut().unwrap();
-    let note = elements
-        .iter_mut()
-        .find(|element| element["tag"] == "note")
-        .expect("note element");
-    note["elements"]
-        .as_array_mut()
-        .unwrap()
-        .push(serde_json::json!({"tag": "lark_md", "content": "<at id=\"ou_abc123\"></at>"}));
+    assert_eq!(
+        render_card(&request).unwrap(),
+        serde_json::to_value(expected_card).unwrap()
+    );
+}
 
-    assert_eq!(render_card(&alert_request()).unwrap(), expected);
+#[test]
+fn alert_merges_the_mention_into_the_note_notation() {
+    let value = render_card(&alert_request()).unwrap();
+    let content = notation_element(&value)["content"].as_str().unwrap();
+    assert!(
+        content.contains("<font color='grey'>lark_alert 自动生成</font>"),
+        "footnote must be grey text inside the markdown notation element: {content}"
+    );
+    assert!(
+        content.contains("<at id=\"ou_abc123\"></at>"),
+        "mention must be inside the same markdown notation element: {content}"
+    );
 }
 
 #[test]
@@ -204,63 +226,47 @@ fn simple_does_not_render_service_node_or_time() {
 }
 
 #[test]
-fn mentions_live_in_a_lark_md_note_element() {
+fn note_and_mention_share_a_v2_markdown_notation_element() {
     let value = render_card(&alert_request()).unwrap();
-    let elements = value["card"]["body"]["elements"].as_array().unwrap();
-    let note = elements.last().unwrap();
-    assert_eq!(note["tag"], "note");
-    assert_eq!(note["elements"][0]["tag"], "plain_text");
-    assert_eq!(note["elements"][0]["content"], "lark_alert 自动生成");
-    assert_eq!(note["elements"][1]["tag"], "lark_md");
-    assert_eq!(note["elements"][1]["content"], "<at id=\"ou_abc123\"></at>");
+    let element = notation_element(&value);
+    assert_eq!(element["text_size"], "notation");
+
+    let content = element["content"].as_str().unwrap();
+    assert!(content.contains("<font color='grey'>lark_alert 自动生成</font>"));
+    assert!(content.contains("<at id=\"ou_abc123\"></at>"));
+
+    let serialized = value.to_string();
+    assert!(!serialized.contains("\"note\""));
+    assert!(!serialized.contains("wide_screen_mode"));
 }
 
 #[test]
-fn simple_and_report_mentions_use_lark_md() {
+fn simple_and_report_notes_use_markdown_notation() {
     let mut simple = simple_request();
     simple.fields.mention = vec!["ou_simple".to_string()];
     let value = render_card(&simple).unwrap();
-    let note = value["card"]["body"]["elements"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap();
-    assert_eq!(note["tag"], "note");
-    assert_eq!(note["elements"][0]["tag"], "plain_text");
-    assert_eq!(note["elements"][0]["content"], "node=leaf");
-    assert_eq!(note["elements"][1]["tag"], "lark_md");
-    assert_eq!(note["elements"][1]["content"], "<at id=\"ou_simple\"></at>");
+    let content = notation_element(&value)["content"].as_str().unwrap();
+    assert!(content.contains("<font color='grey'>node=leaf</font>"));
+    assert!(content.contains("<at id=\"ou_simple\"></at>"));
 
     let mut report = report_request();
     report.fields.mention = vec!["ou_report".to_string()];
     let value = render_card(&report).unwrap();
-    let note = value["card"]["body"]["elements"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap();
-    assert_eq!(note["tag"], "note");
-    assert_eq!(note["elements"][0]["tag"], "plain_text");
-    assert_eq!(note["elements"][1]["tag"], "lark_md");
-    assert_eq!(note["elements"][1]["content"], "<at id=\"ou_report\"></at>");
+    let content = notation_element(&value)["content"].as_str().unwrap();
+    assert!(content.contains("<font color='grey'>自动生成</font>"));
+    assert!(content.contains("<at id=\"ou_report\"></at>"));
 }
 
 #[test]
-fn mentions_without_a_note_create_a_lark_md_only_note() {
+fn mention_without_a_note_creates_a_mention_only_notation_element() {
     let mut request = simple_request();
     request.fields.note = None;
     request.fields.mention = vec!["ou_only".to_string()];
 
     let value = render_card(&request).unwrap();
-    let note = value["card"]["body"]["elements"]
-        .as_array()
-        .unwrap()
-        .last()
-        .unwrap();
-    assert_eq!(note["tag"], "note");
-    assert_eq!(note["elements"].as_array().unwrap().len(), 1);
-    assert_eq!(note["elements"][0]["tag"], "lark_md");
-    assert_eq!(note["elements"][0]["content"], "<at id=\"ou_only\"></at>");
+    let element = notation_element(&value);
+    assert_eq!(element["content"], "<at id=\"ou_only\"></at>");
+    assert!(!element["content"].as_str().unwrap().contains("<font"));
 }
 
 #[test]

@@ -290,11 +290,10 @@ impl Card {
                 },
                 CardElement::Markdown { content } => WireElement::Markdown {
                     content: content.clone(),
+                    text_size: None,
                 },
                 CardElement::Hr => WireElement::Hr,
-                CardElement::Note { content } => WireElement::Note {
-                    elements: vec![WireText::plain_text(content)],
-                },
+                CardElement::Note { content } => WireElement::notation_markdown(content),
             });
         }
 
@@ -309,9 +308,7 @@ impl Card {
         }
 
         if let Some(note) = &self.note {
-            elements.push(WireElement::Note {
-                elements: vec![WireText::plain_text(note)],
-            });
+            elements.push(WireElement::notation_markdown(note));
         }
 
         elements
@@ -323,14 +320,8 @@ impl Serialize for Card {
     where
         S: Serializer,
     {
-        let mut state = serializer.serialize_struct("Card", 4)?;
+        let mut state = serializer.serialize_struct("Card", 3)?;
         state.serialize_field("schema", "2.0")?;
-        state.serialize_field(
-            "config",
-            &CardConfig {
-                wide_screen_mode: true,
-            },
-        )?;
         state.serialize_field(
             "header",
             &CardHeader {
@@ -351,11 +342,6 @@ impl Serialize for Card {
 #[derive(Debug, Clone, Serialize)]
 struct CardBody {
     elements: Vec<WireElement>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct CardConfig {
-    wide_screen_mode: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -397,11 +383,21 @@ enum WireElement {
     },
     Markdown {
         content: String,
-    },
-    Note {
-        elements: Vec<WireText>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text_size: Option<&'static str>,
     },
     Hr,
+}
+
+impl WireElement {
+    /// Render a footnote as the JSON 2.0 replacement for the removed `note`
+    /// tag: a `markdown` element with `text_size: "notation"` and grey text.
+    fn notation_markdown(content: &str) -> Self {
+        WireElement::Markdown {
+            content: format!("<font color='grey'>{content}</font>"),
+            text_size: Some("notation"),
+        }
+    }
 }
 
 impl Serialize for CardField {
@@ -453,7 +449,7 @@ mod tests {
 
         assert_eq!(value["msg_type"], "interactive");
         assert_eq!(value["card"]["schema"], "2.0");
-        assert_eq!(value["card"]["config"]["wide_screen_mode"], true);
+        assert!(value["card"].get("config").is_none());
         assert_eq!(value["card"]["header"]["template"], "red");
         assert_eq!(
             value["card"]["header"]["title"]["content"],
@@ -467,11 +463,13 @@ mod tests {
             .collect();
         assert!(kinds.contains(&"div"));
         assert!(kinds.contains(&"hr"));
-        assert!(kinds.contains(&"note"));
+        assert!(kinds.contains(&"markdown"));
+        assert!(!kinds.contains(&"note"));
 
         let serialized = card.to_json().unwrap();
         assert!(!serialized.contains("emoji"));
         assert!(!serialized.contains("🔴"));
+        assert!(!serialized.contains("wide_screen_mode"));
     }
 
     #[test]
@@ -514,8 +512,9 @@ mod tests {
         let value = serde_json::to_value(card.to_message()).unwrap();
         let elements = value["card"]["body"]["elements"].as_array().unwrap();
         let last = elements.last().unwrap();
-        assert_eq!(last["tag"], "note");
-        assert_eq!(last["elements"][0]["content"], "custom");
+        assert_eq!(last["tag"], "markdown");
+        assert_eq!(last["text_size"], "notation");
+        assert_eq!(last["content"], "<font color='grey'>custom</font>");
     }
 
     #[test]
@@ -535,7 +534,6 @@ mod tests {
             "msg_type": "interactive",
             "card": {
                 "schema": "2.0",
-                "config": {"wide_screen_mode": true},
                 "header": {
                     "template": "blue",
                     "title": {"tag": "plain_text", "content": "title"}

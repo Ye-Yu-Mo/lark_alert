@@ -742,8 +742,7 @@ fn walk_raw(value: &Value) -> Result<(), ApiError> {
                 }
             }
             if let Some(tag) = map.get("tag").and_then(Value::as_str) {
-                const ALLOWED: &[&str] =
-                    &["div", "note", "hr", "markdown", "plain_text", "lark_md"];
+                const ALLOWED: &[&str] = &["div", "hr", "markdown", "plain_text", "lark_md"];
                 if !ALLOWED.contains(&tag) {
                     return Err(raw_error(format!("element tag `{tag}` is not allowed")));
                 }

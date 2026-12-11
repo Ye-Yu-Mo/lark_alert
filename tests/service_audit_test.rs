@@ -175,6 +175,57 @@ async fn failed_sends_record_attempts_and_feishu_code() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn feishu_11246_failure_is_audited_and_redacted() {
+    let mock = support::spawn(|_| support::feishu_business(11246, "create message content fail"));
+    let webhook = mock.url.clone();
+    let temp = support::TempConfig::build(|dir| {
+        support::config_toml_secret(
+            &webhook,
+            &dir.join("audit"),
+            "[dur]\nmax_retries = 3\n",
+            "AUDIT_SECRET_11246",
+        )
+    });
+    let server = service::start(Config::load(temp.path()).unwrap())
+        .await
+        .unwrap();
+    let base = format!("http://{}", server.addr());
+
+    let response = support::post(
+        &base,
+        "/v1/card",
+        &json!({
+            "template": "simple",
+            "fields": {
+                "markdown": "AUDIT_BODY_11246",
+                "title": "11246",
+                "level": "error"
+            }
+        }),
+        &[],
+    );
+    assert_eq!(response.status, 502, "body={}", response.body);
+    assert_eq!(mock.hits(), 1, "11246 must not be retried");
+
+    let line = last_line(&temp);
+    assert_eq!(line["outcome"], "failed");
+    assert_eq!(line["http_status"], 502);
+    assert_eq!(line["feishu_code"], 11246);
+    assert_eq!(line["attempts"], 1);
+
+    let raw = line.to_string();
+    assert!(!raw.contains(&webhook), "webhook must not be audited");
+    assert!(
+        !raw.contains("AUDIT_SECRET_11246"),
+        "secret must not be audited"
+    );
+    assert!(
+        !raw.contains("AUDIT_BODY_11246"),
+        "body must not be audited"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn invalid_config_reload_keeps_old_values_and_is_audited() {
     let (mock, temp, _server, base) = start("", |_| support::feishu_ok()).await;
     let valid = support::config_toml(&mock.url, &temp.dir().join("audit"), "");

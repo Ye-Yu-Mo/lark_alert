@@ -71,7 +71,7 @@ lark-alert --direct text "daemon down: manual notification" \
 | 启动失败 `webhook_url is required` | 填 `webhook_url` |
 | 401/403 | 检查 `allow_lan`/`require_token`/token；错误信息不区分未知与错误 token |
 | 429 | 按 `Retry-After` 重试；调整 `[rate_limit]` |
-| 502 `upstream_business_error` | 看 `feishu_code`：11232 限流、19001 签名错误 |
+| 502 `upstream_business_error` | 看 `feishu_code`：11232 限流、19001 签名错误、11246 卡片内容非法（v1 遗留 `config.wide_screen_mode` 或 `note` 标签；0.3.0 起修复；判据是 `/healthz` 的 `sent` 不增长而 `failed` 增长） |
 | 503 `busy` | 队列满或同 key 在途；稍后重试/调大 `queue_depth` |
 | 503 `stopped` | 见 STOP |
 | 504 `upstream_timeout` | 飞书慢；发送可能仍在后台完成（at-least-once） |
