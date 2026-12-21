@@ -1,0 +1,1000 @@
+{
+  "spec": "alerts-feed-v1",
+  "fixture_version": 1,
+  "cases": [
+    {
+      "name": "01_basic_daemon_card",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "Deployment failed on leaf",
+        "summary": "The deployment script exited with status 1."
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Deployment failed on leaf",
+        "summary": "The deployment script exited with status 1.",
+        "fingerprint": "b35fa11a723ef9c0"
+      }
+    },
+    {
+      "name": "02a_defaults_null",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "alerting-fallback",
+        "service": null,
+        "node": null,
+        "level": null,
+        "idempotency_key": null,
+        "title": "defaults null",
+        "summary": "no service node or level"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "unknown",
+        "node": "unknown",
+        "source": "alerting-fallback",
+        "idempotency_key": null,
+        "title": "defaults null",
+        "summary": "no service node or level",
+        "fingerprint": "f04d60514f337ba1"
+      }
+    },
+    {
+      "name": "02b_defaults_blank",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "alerting-fallback",
+        "service": "   ",
+        "node": "\t",
+        "level": "",
+        "idempotency_key": null,
+        "title": "defaults blank",
+        "summary": "whitespace only service and node"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "unknown",
+        "node": "unknown",
+        "source": "alerting-fallback",
+        "idempotency_key": null,
+        "title": "defaults blank",
+        "summary": "whitespace only service and node",
+        "fingerprint": "93f94bbc56cb882c"
+      }
+    },
+    {
+      "name": "02c_defaults_absent",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "alerting-fallback"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "unknown",
+        "node": "unknown",
+        "source": "alerting-fallback",
+        "idempotency_key": null,
+        "title": "",
+        "summary": "",
+        "fingerprint": "9e649a125a474bd9"
+      }
+    },
+    {
+      "name": "03a_idempotency_key_path_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": "deploy-42",
+        "title": "Deploy started",
+        "summary": "attempt one"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": "deploy-42",
+        "title": "Deploy started",
+        "summary": "attempt one",
+        "fingerprint": "36be6b3f5043ee82"
+      }
+    },
+    {
+      "name": "03b_idempotency_key_path_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": "deploy-42",
+        "title": "Deploy finished",
+        "summary": "attempt two with a completely different body"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": "deploy-42",
+        "title": "Deploy finished",
+        "summary": "attempt two with a completely different body",
+        "fingerprint": "36be6b3f5043ee82"
+      }
+    },
+    {
+      "name": "04a_fp_stable_ts_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "Job ran at 2026-12-21T05:00:00Z",
+        "summary": "completed at 2026-12-21 05:00:01.123Z"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Job ran at 2026-12-21T05:00:00Z",
+        "summary": "completed at 2026-12-21 05:00:01.123Z",
+        "fingerprint": "54a3140665c31c32"
+      }
+    },
+    {
+      "name": "04b_fp_stable_ts_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "Job ran at 2026-12-22 06:30:15+08:00",
+        "summary": "completed at 2026-12-22T06:30:16.5Z"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Job ran at 2026-12-22 06:30:15+08:00",
+        "summary": "completed at 2026-12-22T06:30:16.5Z",
+        "fingerprint": "54a3140665c31c32"
+      }
+    },
+    {
+      "name": "04c_fp_stable_duration_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "Latency spike 120ms",
+        "summary": "retry took 3 次"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Latency spike 120ms",
+        "summary": "retry took 3 次",
+        "fingerprint": "c9fe736e481b9c6c"
+      }
+    },
+    {
+      "name": "04d_fp_stable_duration_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "Latency spike 987ms",
+        "summary": "retry took 10 次"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Latency spike 987ms",
+        "summary": "retry took 10 次",
+        "fingerprint": "c9fe736e481b9c6c"
+      }
+    },
+    {
+      "name": "05a_fp_distinct_service_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "same title",
+        "summary": "same summary"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "same title",
+        "summary": "same summary",
+        "fingerprint": "292f001201e608a0"
+      }
+    },
+    {
+      "name": "05b_fp_distinct_service_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "market-data",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "same title",
+        "summary": "same summary"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "market-data",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "same title",
+        "summary": "same summary",
+        "fingerprint": "879ef9dbc0be55cd"
+      }
+    },
+    {
+      "name": "05c_fp_distinct_title_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "Disk full",
+        "summary": "same summary"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Disk full",
+        "summary": "same summary",
+        "fingerprint": "fa4e9362a2e75717"
+      }
+    },
+    {
+      "name": "05d_fp_distinct_title_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "Memory full",
+        "summary": "same summary"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Memory full",
+        "summary": "same summary",
+        "fingerprint": "a426ddbea9da76f2"
+      }
+    },
+    {
+      "name": "06a_numeric_symbol_a",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "Order 518850 submitted",
+        "summary": "symbol 518850.XSHG filled"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Order 518850 submitted",
+        "summary": "symbol 518850.XSHG filled",
+        "fingerprint": "590b1935dc8e80e5"
+      }
+    },
+    {
+      "name": "06b_numeric_symbol_b",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "Order 518851 submitted",
+        "summary": "symbol 518850.XSHG filled"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Order 518851 submitted",
+        "summary": "symbol 518850.XSHG filled",
+        "fingerprint": "c9acb876f307c039"
+      }
+    },
+    {
+      "name": "07a_redact_url_webhook",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "see https://open.feishu.cn/open-apis/bot/v2/hook/CANARY-HOOK-123.",
+        "summary": "webhook delivery failed"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "see <redacted>.",
+        "summary": "webhook delivery failed",
+        "fingerprint": "8763176159ca4a5c"
+      }
+    },
+    {
+      "name": "07b_redact_url_dsn",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "database unreachable",
+        "summary": "postgres://user:CANARY-DSN-PASS@leaf:5432/stockdb down"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "database unreachable",
+        "summary": "<redacted> down",
+        "fingerprint": "65d566b6844aa1f8"
+      }
+    },
+    {
+      "name": "08a_redact_kv_token",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value token",
+        "summary": "token=CANARY-TOKEN-123 rejected"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value token",
+        "summary": "token=<redacted> rejected",
+        "fingerprint": "b5f0563d0a7491c1"
+      }
+    },
+    {
+      "name": "08b_redact_kv_secret",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value secret",
+        "summary": "secret=CANARY-SECRET-456 leaked"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value secret",
+        "summary": "secret=<redacted> leaked",
+        "fingerprint": "d7c225ebf106bb8f"
+      }
+    },
+    {
+      "name": "08c_redact_kv_password_quoted",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "quoted password",
+        "summary": "password=\"CANARY P W\" rejected"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "quoted password",
+        "summary": "password=<redacted> rejected",
+        "fingerprint": "08a667dbdd04f07a"
+      }
+    },
+    {
+      "name": "08d_redact_kv_api_key",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value api_key",
+        "summary": "api_key=CANARY-APIKEY-789 rejected"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value api_key",
+        "summary": "api_key=<redacted> rejected",
+        "fingerprint": "b154cf19cbef85e2"
+      }
+    },
+    {
+      "name": "08e_redact_kv_webhook_url",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value webhook_url",
+        "summary": "webhook_url=https://open.feishu.cn/open-apis/bot/v2/hook/CANARY-WEBHOOK-1 failed"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value webhook_url",
+        "summary": "webhook_url=<redacted> failed",
+        "fingerprint": "6d27aa77d130b124"
+      }
+    },
+    {
+      "name": "08f_redact_kv_signature",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value signature",
+        "summary": "signature=CANARY-SIG-1 mismatch"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value signature",
+        "summary": "signature=<redacted> mismatch",
+        "fingerprint": "bddc6d6f9b30b7e0"
+      }
+    },
+    {
+      "name": "08g_redact_kv_cookie",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "warning",
+        "idempotency_key": null,
+        "title": "key value cookie",
+        "summary": "cookie: sid=CANARY-SID-1; x=2"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "warning",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "key value cookie",
+        "summary": "cookie=<redacted>; x=2",
+        "fingerprint": "f790a0af8573cbe5"
+      }
+    },
+    {
+      "name": "09a_redact_auth_bearer_authorization",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "Authorization: Bearer CANARY-BEARER-123",
+        "summary": "upstream rejected auth header"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Authorization=<redacted>",
+        "summary": "upstream rejected auth header",
+        "fingerprint": "3d3951aa18982479"
+      }
+    },
+    {
+      "name": "09b_redact_auth_basic_authorization",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "Authorization: Basic Q0FOQVJZLUJBU0lDLTEyMw==",
+        "summary": "upstream rejected auth header"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "Authorization=<redacted>",
+        "summary": "upstream rejected auth header",
+        "fingerprint": "3d3951aa18982479"
+      }
+    },
+    {
+      "name": "09c_redact_auth_bearer_standalone",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "standalone Bearer CANARY-TOK_123",
+        "summary": "token rejected"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "standalone <redacted>",
+        "summary": "token rejected",
+        "fingerprint": "3912fb673ef3da88"
+      }
+    },
+    {
+      "name": "10_redact_jwt",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c rejected",
+        "summary": "authorization jwt expired"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "jwt <redacted> rejected",
+        "summary": "authorization jwt expired",
+        "fingerprint": "94d302cc2883dd80"
+      }
+    },
+    {
+      "name": "11a_redact_hex_sha40",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "commit 0123456789abcdef0123456789abcdef01234567 pushed",
+        "summary": "git sha redacted"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "commit <redacted> pushed",
+        "summary": "git sha redacted",
+        "fingerprint": "a805c8670e3bf4e5"
+      }
+    },
+    {
+      "name": "11b_redact_hex_sha256_64",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "digest 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef checked",
+        "summary": "sha256 redacted"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "digest <redacted> checked",
+        "summary": "sha256 redacted",
+        "fingerprint": "7351dcbfd7f47e39"
+      }
+    },
+    {
+      "name": "11c_redact_hex_31_unchanged",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "short 0123456789abcdef0123456789abcde kept",
+        "summary": "31 hex chars unchanged"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "short 0123456789abcdef0123456789abcde kept",
+        "summary": "31 hex chars unchanged",
+        "fingerprint": "fdfb565559cf4793"
+      }
+    },
+    {
+      "name": "12a_truncate_title_250_ascii",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "summary": "title truncation"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "summary": "title truncation",
+        "fingerprint": "d33579f78e91c08f"
+      }
+    },
+    {
+      "name": "12b_truncate_summary_600_ascii",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "summary truncation",
+        "summary": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "summary truncation",
+        "summary": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+        "fingerprint": "ff37d2378d2f1e94"
+      }
+    },
+    {
+      "name": "12c_truncate_summary_600_cjk",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "summary cjk truncation",
+        "summary": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "summary cjk truncation",
+        "summary": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "fingerprint": "5a9096276d069dec"
+      }
+    },
+    {
+      "name": "13a_whitespace_fold",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "  line1\n\tline2   line3  ",
+        "summary": "a\t\tb \n c"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "line1 line2 line3",
+        "summary": "a b c",
+        "fingerprint": "83d779988dc9cf03"
+      }
+    },
+    {
+      "name": "13b_json_escape",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": null,
+        "title": "he said \"hi\" \\ path",
+        "summary": "quote \" + backslash \\ ok"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "he said \"hi\" \\ path",
+        "summary": "quote \" + backslash \\ ok",
+        "fingerprint": "b3dfbdff999fcbfe"
+      }
+    },
+    {
+      "name": "14a_idem_empty",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": "",
+        "title": "empty key",
+        "summary": "idempotency key empty string"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "empty key",
+        "summary": "idempotency key empty string",
+        "fingerprint": "3bbe81993dfa37b1"
+      }
+    },
+    {
+      "name": "14b_idem_whitespace",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "info",
+        "idempotency_key": "  \t \n",
+        "title": "blank key",
+        "summary": "idempotency key whitespace"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "info",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "blank key",
+        "summary": "idempotency key whitespace",
+        "fingerprint": "39b8095f84f5867b"
+      }
+    },
+    {
+      "name": "15_byte_guard_2048",
+      "input": {
+        "ts": "2026-12-21T05:00:00Z",
+        "source": "lark-alertd",
+        "service": "trade-system",
+        "node": "leaf",
+        "level": "error",
+        "idempotency_key": null,
+        "title": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "summary": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字"
+      },
+      "expect": {
+        "schema": 1,
+        "ts": "2026-12-21T05:00:00Z",
+        "level": "error",
+        "service": "trade-system",
+        "node": "leaf",
+        "source": "lark-alertd",
+        "idempotency_key": null,
+        "title": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉",
+        "summary": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+        "fingerprint": "b8866b4951aad60d"
+      }
+    }
+  ]
+}

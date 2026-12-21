@@ -48,6 +48,11 @@ content_window_secs = 0          # 0 = 关闭内容指纹去重
 dir = "~/.local/state/lark-alert"
 include_content = false
 retain_days = 14
+
+[feed]
+enabled = false                     # 只有 18888 alerts 实例在 leaf 启用；18889 保持关闭
+path = "~/data/alerts/feed.jsonl"   # 支持 ~/path
+retain_days = 14                    # 必须 >= 1
 ```
 
 未知键在每一层都会被拒绝（防止 `webhook_urll` 这类拼写错误静默丢掉 webhook）。
@@ -77,6 +82,9 @@ retain_days = 14
 | `audit.dir` | string | `~/.local/state/lark-alert` | 是 | 目录 700、文件 600 |
 | `audit.include_content` | bool | `false` | 是 | true 时审计额外记渲染后正文（截断） |
 | `audit.retain_days` | int | `14` | 是 | 日切时清理更早文件 |
+| `feed.enabled` | bool | `false` | 是 | 仅门控 daemon 的 sent-only feed 写入；`false` 时完全不碰文件系统（CLI `feed-emit` 不受此门控） |
+| `feed.path` | string | `~/data/alerts/feed.jsonl` | 是 | 非空且可 `~` 展开；目录 700、文件/锁 600；UTC 日切轮转 `feed-YYYY-MM-DD.jsonl` |
+| `feed.retain_days` | int | `14` | 是 | 必须 `>= 1`；清理日期 `< today - retain_days` 的匹配归档 |
 
 `~` 只支持当前用户（`~/path`），不支持 `~user`。
 
@@ -86,6 +94,10 @@ retain_days = 14
 - `allow_lan = true` 必须配置非空 `tokens`，name/value 非空且 name 唯一，否则拒绝启动。
 - 跨机只用 LAN + Bearer token；不开放公网端口、不装代理。
 - webhook URL、secret、Bearer token 永不进日志/审计/错误响应；审计只记 token 的 name。
+- 告警 feed（`[feed]`，规范见 [`feed.md`](./feed.md)）：写入前按固定 5 趟脱敏（URL/DSN、
+  Bearer/Basic、JWT、键值秘密、长 hex），行紧凑 JSON ≤ 2048 字节；目录 700、文件与锁
+  `feed.jsonl.lock` 600；UTC 日切归档并按 `retain_days` 清理；写失败不影响发送结果与
+  HTTP 200。`[feed].enabled` 只门控 daemon，`lark-alert feed-emit` 显式调用时始终可用。
 
 ## 热更新（D25）
 
@@ -93,7 +105,7 @@ retain_days = 14
 - 解析 / 权限 / 语义失败：**保留旧配置**，进程不退出，审计一条 `config_reload_failed`
   （含安全的原因，不含 secret），`healthz.config.reload_ok=false`。
 - `bind` 和队列/线程池的底层容量在进程启动时固定；其余阈值、token、STOP 路径、审计参数
-  均可热更新。
+  与 `[feed]`（`enabled` / `path` / `retain_days`）均可热更新；非法 `[feed]` 保留旧配置。
 
 ## CLI 最小配置（只直发）
 

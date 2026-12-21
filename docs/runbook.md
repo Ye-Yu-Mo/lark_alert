@@ -12,6 +12,24 @@ curl -s 127.0.0.1:18888/healthz | jq .
 - `ok=true`、`config.reload_ok=true`、`stopped=false`。
 - `queue.depth` 长期 > 0：发送变慢或队列太小；`in_flight` 长期打满同理。
 - `counters.failed` 持续增长：看审计的 `outcome=failed` 与 `http_status/feishu_code`。
+- `counters.feed_written` / `feed_errors`：启用 `[feed]` 后，成功发送应伴随 `feed_written`
+  增长；`feed_errors` 增长表示 feed 写入失败（发送与大盘不受影响），看 stderr/日志
+  `lark-alertd: feed write failed: …` 与 `[feed].path` 目录权限/是否被目录占用。
+
+告警 feed 巡检（启用时，默认 `~/data/alerts/feed.jsonl`）：
+
+```bash
+ls -la ~/data/alerts/            # 目录 700；feed.jsonl / feed.jsonl.lock 600
+wc -l ~/data/alerts/feed.jsonl
+ls ~/data/alerts/feed-*.jsonl    # UTC 日切归档 feed-YYYY-MM-DD.jsonl，保留 retain_days 天
+tail -n 1 ~/data/alerts/feed.jsonl | jq -c .
+journalctl --user -u lark-alertd -n 100 --no-pager | grep "feed write failed"
+```
+
+- 本仓只写 feed；relay/分类/expected 由 infra `alerts_feed.py` 只读消费（规范
+  [`feed.md`](./feed.md)）。`feed.jsonl.lock` 是 `flock` 锁文件，**不要删**。
+- `feed-emit` 写失败退出码 8，stderr 只含路径/IO 原因；直发 sender 应忽略其失败
+  （先发成功再写 feed，例如 `lark-alert feed-emit … || true`）。
 
 审计：
 
@@ -76,6 +94,9 @@ lark-alert --direct text "daemon down: manual notification" \
 | 503 `stopped` | 见 STOP |
 | 504 `upstream_timeout` | 飞书慢；发送可能仍在后台完成（at-least-once） |
 | 审计缺失 | 检查目录权限；stderr 会打印 audit write failed，发送不受影响 |
+| `feed_errors` 增长 / `feed write failed` | feed 写入失败不影响发送；检查 `[feed].path` 父目录可写且不是目录路径、磁盘空间；修复后下个 sent 自动恢复 |
+| feed 没有新行但 `sent` 增长 | 检查 `[feed].enabled=true`（18889 应保持 false）；`deduplicated`/失败/限频/STOP 本来就不写 |
+| feed 文件历史缺失 | 仅清理匹配 `<stem>-YYYY-MM-DD.jsonl` 且日期 `< today-retain_days` 的归档；活动文件、`feed.jsonl.lock` 与无关文件不会删 |
 
 ### CLI 降级与退出码
 
@@ -86,6 +107,9 @@ lark-alert --direct text "daemon down: manual notification" \
 | 5xx（`busy` / `upstream_error` / `upstream_timeout`） | 降级直发，退出 0 | 退出 6 |
 | 503 `stopped`（人工急停） | **不降级**，退出 7 | 不降级，退出 7 |
 | 400 / 401 / 403 | 不降级，退出 3 / 4 | 同左 |
+
+`lark-alert feed-emit`：成功退出 0；参数/配置错误退出 2；写 feed 失败退出 **8**
+（`--json` 为 `{"ok":false,"error":{"code":"feed_write_failed",…}}`，stderr 不含原文/secret）。
 
 ### 幂等 `idempotency_key` 排障
 

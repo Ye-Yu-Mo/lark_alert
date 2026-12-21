@@ -86,11 +86,18 @@
   "stopped": false,
   "config": {"loaded_at": "2026-12-09T09:00:00Z", "reload_ok": true},
   "queue": {"in_flight": 0, "depth": 0},
-  "counters": {"sent": 10, "failed": 1, "rate_limited": 0, "deduplicated": 2}
+  "counters": {"sent": 10, "failed": 1, "rate_limited": 0, "deduplicated": 2, "feed_written": 10, "feed_errors": 0}
 }
 ```
 
 回环免 token；LAN 需 token；不探测飞书，不做 readiness 外呼。
+
+- M6 起 `healthz.counters` 追加 `feed_written` 与 `feed_errors`（u64，恒存在，默认 0）：
+  仅在发送成功（`outcome=sent`）且 `[feed].enabled=true` 时写 feed，写成功计
+  `feed_written`，写失败计 `feed_errors`（stderr `lark-alertd: feed write failed: …`）
+  且**不改变** HTTP 200 `ok:true`。`deduplicated` / `failed` / `rate_limited` / `busy` /
+  `stopped` / `invalid_request` / `upstream_timeout` 均不写 feed。字段映射见
+  [`feed.md`](./feed.md) §10。
 
 ## 3. 错误码
 
@@ -147,6 +154,10 @@ lark-alert card --template alert --service market_data --node leaf --level error
   [--endpoint ...] [--config ...] [--direct] [--no-fallback] [--json]
 
 lark-alert health [--endpoint ...] [--config ...] [--json]
+
+lark-alert feed-emit --source <SRC> [--service S] [--node N] [--level L] \
+  [--title T] [--summary S] [--idempotency-key K] [--path P] [--retain-days N] \
+  [--config PATH] [--json]
 ```
 
 - 默认 `--endpoint http://127.0.0.1:18888`；配置文件里的 `bind` 会作为 endpoint 的兜底。
@@ -158,18 +169,26 @@ lark-alert health [--endpoint ...] [--config ...] [--json]
   - 成功：`{"ok":true,"mode":"http|direct","request_id":"…","template":"alert|simple|report|text"}`
   - 失败：`{"ok":false,"code":"…","message":"…","field":"…"?}`
 - **任何 stdout/stderr/JSON 都不包含 webhook URL、secret、Bearer token**；错误只给主机与状态码。
+- `feed-emit`（M6）：不发 HTTP、不需要 daemon/endpoint，不校验也不解析 `--direct`；
+  路径优先级 `--path` > 配置 `[feed].path` > `~/data/alerts/feed.jsonl`，`retain_days`
+  优先级 `--retain-days` > 配置 `[feed].retain_days` > 14；不受 `[feed].enabled` 门控。
+  成功 `--json` 输出 `{"ok":true,"path":"…","ts":"…","fingerprint":"…"}`（非 `--json`
+  单行 `feed ok <fp> <path>`）；写失败退出 8，`--json` 输出
+  `{"ok":false,"error":{"code":"feed_write_failed","message":"…"}}`，消息只含路径/IO 原因。
+- `--direct` 直发路径**不**自动写 feed；需要时显式调用 `lark-alert feed-emit --source <src>`。
 
 ### 退出码
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 已发送（`mode=http` 或 `mode=direct`） |
-| 2 | 用法/参数/配置错误 |
+| 0 | 已发送（`mode=http` 或 `mode=direct`），或 `feed-emit` 写入成功 |
+| 2 | 用法/参数/配置错误（含 `feed-emit` 空 source / 非法 level / `--retain-days 0`） |
 | 3 | 请求校验失败 |
 | 4 | 鉴权失败（401/403） |
 | 5 | 限频（429 且未降级） |
 | 6 | 发送失败（含 `--no-fallback` 时服务不可达） |
 | 7 | 服务处于 STOP（503 `stopped`，不降级） |
+| 8 | `feed-emit` 写 feed 失败（`feed_write_failed`，stderr 不含原文/secret） |
 
 ## 5. 限频、去重、审计（M2 已实现）
 
@@ -201,5 +220,8 @@ lark-alert health [--endpoint ...] [--config ...] [--json]
 
 - M1 新增 `api` / `templates` 模块与 `cli` feature；M2 新增 `service` feature 与
   `lark-alertd` 二进制；库默认构建、现有卡片 JSON、Python 绑定不变。
+- M6 新增 `lark_alert::feed` 模块、`[feed]` 配置段、`healthz.counters.feed_written/feed_errors`、
+  `lark-alert feed-emit` 子命令与退出码 8；均为向后兼容增量，既有请求/响应字段与 0–7
+  退出码不变。规范见 [`feed.md`](./feed.md)。
 - 默认构建/Python wheel 不编译 `axum` / `tokio`；它们只在 `service` feature 下引入。
 - 版本保持 `0.3.0`，M3 完成后再统一发布。

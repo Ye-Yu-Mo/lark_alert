@@ -465,6 +465,8 @@ pub struct HealthCounters {
     pub failed: u64,
     pub rate_limited: u64,
     pub deduplicated: u64,
+    pub feed_written: u64,
+    pub feed_errors: u64,
 }
 
 impl CardRequest {

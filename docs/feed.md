@@ -171,7 +171,9 @@ retain_days = 14                    # 默认 14；必须 >= 1
 
 路径（本仓）：`tests/fixtures/alerts_feed_golden.json`；infra 侧复制到
 `scripts/reporting/tests/fixtures/alerts_feed_golden.json`（**逐字节相同**，sha256 记录在交接消息里），
-`alerts_feed.py` 的单测与 `tests/feed_test.rs` 都读它。
+`alerts_feed.py` 的单测与 `tests/feed_test.rs` 都读它。本仓可用
+`shasum -a 256 tests/fixtures/alerts_feed_golden.json` 复核；red 阶段哈希记录在
+`docs/milestones/M6/handoff.md`，两仓同步时以此对照（Rust 测试会校验全部 golden 用例与字段顺序）。
 
 结构：
 
