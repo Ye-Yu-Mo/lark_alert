@@ -33,3 +33,12 @@ content_window_secs = 0
 dir = "~/.local/state/lark-alert"
 include_content = false
 retain_days = 14
+
+# Alert feed (alerts-feed-v1, docs/feed.md). Keep enabled = false unless this
+# instance should append sent alerts (leaf 18888 alerts instance only; the
+# 18889 report instance stays disabled). `lark-alert feed-emit` is not gated
+# by `enabled`.
+[feed]
+enabled = false
+path = "~/data/alerts/feed.jsonl"   # supports ~/path; dir 700, file 600
+retain_days = 14                    # must be >= 1; UTC daily archives

@@ -18,6 +18,7 @@ use crate::api::{MAX_BODY_BYTES, now_rfc3339};
 pub const DEFAULT_BIND: &str = "127.0.0.1:18888";
 pub const DEFAULT_STOP_FILE: &str = "~/.config/lark-alert/STOP";
 pub const DEFAULT_AUDIT_DIR: &str = "~/.local/state/lark-alert";
+pub const DEFAULT_FEED_PATH: &str = "~/data/alerts/feed.jsonl";
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -124,6 +125,24 @@ impl Default for AuditConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FeedConfig {
+    pub enabled: bool,
+    pub path: String,
+    pub retain_days: u32,
+}
+
+impl Default for FeedConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: DEFAULT_FEED_PATH.to_string(),
+            retain_days: 14,
+        }
+    }
+}
+
 /// Full `config.toml` model.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -141,6 +160,7 @@ pub struct Config {
     pub rate_limit: RateLimitConfig,
     pub dedup: DedupConfig,
     pub audit: AuditConfig,
+    pub feed: FeedConfig,
 }
 
 impl Default for Config {
@@ -159,6 +179,7 @@ impl Default for Config {
             rate_limit: RateLimitConfig::default(),
             dedup: DedupConfig::default(),
             audit: AuditConfig::default(),
+            feed: FeedConfig::default(),
         }
     }
 }
@@ -286,6 +307,18 @@ impl Config {
                 "config: audit.retain_days must be > 0".to_string(),
             ));
         }
+        if self.feed.path.trim().is_empty() {
+            return Err(ConfigError::Invalid(
+                "config: feed.path must not be empty".to_string(),
+            ));
+        }
+        expand_home(&self.feed.path)
+            .map_err(|_| ConfigError::Invalid("config: feed.path is not valid".to_string()))?;
+        if self.feed.retain_days == 0 {
+            return Err(ConfigError::Invalid(
+                "config: feed.retain_days must be > 0".to_string(),
+            ));
+        }
         if self.dur.request_timeout_secs == 0
             || self.dur.max_in_flight == 0
             || self.dur.queue_depth == 0
@@ -322,6 +355,10 @@ impl Config {
 
     pub fn stop_file(&self) -> Result<PathBuf, ConfigError> {
         expand_home(&self.stop_file)
+    }
+
+    pub fn feed_path(&self) -> Result<PathBuf, ConfigError> {
+        expand_home(&self.feed.path)
     }
 
     pub fn is_stopped(&self) -> bool {

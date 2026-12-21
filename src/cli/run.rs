@@ -18,14 +18,15 @@ use clap::Parser;
 use serde_json::{Value, json};
 use url::Url;
 
-use super::args::{CardArgs, Cli, Command, TextArgs};
+use super::args::{CardArgs, Cli, Command, FeedEmitArgs, TextArgs};
 use crate::api::{
     ApiError, ApiResponse, CardFields, CardRequest, ErrorCode, FieldInput, TextRequest,
     new_request_id,
 };
 use crate::client::LarkAlert;
-use crate::config::Config;
+use crate::config::{Config, DEFAULT_FEED_PATH, expand_home};
 use crate::error::LarkAlertError;
+use crate::feed::{self, FeedInput};
 use crate::templates::{render_card, render_text};
 
 const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:18888";
@@ -38,6 +39,7 @@ pub const EXIT_AUTH: i32 = 4;
 pub const EXIT_RATE_LIMITED: i32 = 5;
 pub const EXIT_SEND_FAILED: i32 = 6;
 pub const EXIT_STOPPED: i32 = 7;
+pub const EXIT_FEED_FAILED: i32 = 8;
 
 /// Run the CLI. Returns the process exit code (the caller exits with it).
 pub fn run() -> i32 {
@@ -58,6 +60,10 @@ pub fn run() -> i32 {
         }
     };
 
+    if let Command::FeedEmit(args) = &cli.command {
+        return run_feed_emit(&cli, config.as_ref(), args);
+    }
+
     let endpoint = match resolve_endpoint(cli.endpoint.as_deref(), config.as_ref()) {
         Ok(endpoint) => endpoint,
         Err(message) => {
@@ -77,6 +83,89 @@ pub fn run() -> i32 {
         Command::Health => run_health(&cli, &endpoint),
         Command::Text(args) => run_text(&cli, config.as_ref(), &endpoint, args),
         Command::Card(args) => run_card(&cli, config.as_ref(), &endpoint, args),
+        Command::FeedEmit(_) => unreachable!("feed-emit is dispatched before endpoint resolution"),
+    }
+}
+
+fn run_feed_emit(cli: &Cli, config: Option<&Config>, args: &FeedEmitArgs) -> i32 {
+    let usage = |message: String| Failure {
+        exit: EXIT_USAGE,
+        code: "usage".to_string(),
+        message,
+        field: None,
+    };
+
+    if args.source.trim().is_empty() {
+        return fail(cli, usage("--source must not be empty".to_string()));
+    }
+    let retain_days = args
+        .retain_days
+        .or_else(|| config.map(|config| config.feed.retain_days))
+        .unwrap_or(14);
+    if retain_days == 0 {
+        return fail(cli, usage("--retain-days must be >= 1".to_string()));
+    }
+
+    let path_result = if let Some(raw) = &args.path {
+        expand_home(raw).map_err(|error| error.to_string())
+    } else if let Some(config) = config {
+        config.feed_path().map_err(|error| error.to_string())
+    } else {
+        expand_home(DEFAULT_FEED_PATH).map_err(|error| error.to_string())
+    };
+    let path = match path_result {
+        Ok(path) => path,
+        Err(message) => return fail(cli, usage(message)),
+    };
+
+    let input = FeedInput {
+        ts: feed::now_ts(),
+        source: args.source.clone(),
+        service: args.service.clone(),
+        node: args.node.clone(),
+        level: args
+            .level
+            .map(|level| crate::api::Level::from(level).as_str().to_string()),
+        idempotency_key: args.idempotency_key.clone(),
+        title: args.title.clone().unwrap_or_default(),
+        summary: args.summary.clone().unwrap_or_default(),
+    };
+
+    match feed::emit(&path, retain_days, &input) {
+        Ok(record) => {
+            let path_text = path.display().to_string();
+            if cli.json {
+                println!(
+                    "{}",
+                    json!({
+                        "ok": true,
+                        "path": path_text,
+                        "ts": record.ts,
+                        "fingerprint": record.fingerprint,
+                    })
+                );
+            } else {
+                println!("feed ok {} {}", record.fingerprint, path_text);
+            }
+            EXIT_OK
+        }
+        Err(error) => {
+            let message = error.to_string();
+            if cli.json {
+                println!(
+                    "{}",
+                    json!({
+                        "ok": false,
+                        "error": {
+                            "code": "feed_write_failed",
+                            "message": message,
+                        }
+                    })
+                );
+            }
+            eprintln!("lark-alert: feed write failed: {message}");
+            EXIT_FEED_FAILED
+        }
     }
 }
 

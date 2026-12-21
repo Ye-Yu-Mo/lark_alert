@@ -24,6 +24,9 @@ fn minimal_config_uses_safe_defaults() {
     assert_eq!(loaded.config.rate_limit.per_minute, 20);
     assert_eq!(loaded.config.dedup.idempotency_ttl_secs, 600);
     assert_eq!(loaded.config.audit.retain_days, 14);
+    assert!(!loaded.config.feed.enabled);
+    assert_eq!(loaded.config.feed.path, "~/data/alerts/feed.jsonl");
+    assert_eq!(loaded.config.feed.retain_days, 14);
     assert!(loaded.mtime.is_some());
 }
 
@@ -112,4 +115,51 @@ fn home_expansion_is_limited_to_the_current_user() {
         home.join("state")
     );
     assert!(expand_home_with("~other/state", home).is_err());
+}
+
+#[test]
+fn feed_config_defaults_and_parses() {
+    let defaults = Config::default();
+    assert!(!defaults.feed.enabled);
+    assert_eq!(defaults.feed.path, "~/data/alerts/feed.jsonl");
+    assert_eq!(defaults.feed.retain_days, 14);
+
+    let parsed =
+        Config::parse_toml("[feed]\nenabled = true\npath = \"/tmp/feed.jsonl\"\nretain_days = 7\n")
+            .unwrap();
+    assert!(parsed.feed.enabled);
+    assert_eq!(parsed.feed.path, "/tmp/feed.jsonl");
+    assert_eq!(parsed.feed.retain_days, 7);
+
+    let partial = Config::parse_toml("[feed]\nenabled = true\n").unwrap();
+    assert!(partial.feed.enabled);
+    assert_eq!(partial.feed.path, "~/data/alerts/feed.jsonl");
+    assert_eq!(partial.feed.retain_days, 14);
+
+    let tilde = Config::parse_toml("[feed]\npath = \"~/alerts/feed.jsonl\"\n").unwrap();
+    assert_eq!(tilde.feed.path, "~/alerts/feed.jsonl");
+    assert!(!tilde.feed.enabled);
+    assert_eq!(tilde.feed.retain_days, 14);
+
+    let temp = support::TempConfig::new(
+        "webhook_url = \"http://127.0.0.1:1/hook\"\n[feed]\nenabled = true\npath = \"/tmp/feed.jsonl\"\nretain_days = 3\n",
+    );
+    let loaded = Config::load(temp.path()).unwrap();
+    assert!(loaded.config.feed.enabled);
+    assert_eq!(loaded.config.feed.path, "/tmp/feed.jsonl");
+    assert_eq!(loaded.config.feed.retain_days, 3);
+}
+
+#[test]
+fn invalid_feed_config_is_rejected() {
+    for bad in [
+        "[feed]\nenabled = true\nunknown = 1\n",
+        "[feed]\nenabled = true\nretain_days = 0\n",
+        "[feed]\nretain_days = -1\n",
+        "[feed]\npath = \"\"\n",
+        "[feed]\npath = \"~other/feed.jsonl\"\n",
+        "[feed]\nenabled = \"yes\"\n",
+    ] {
+        assert!(Config::parse_toml(bad).is_err(), "must reject: {bad:?}");
+    }
 }

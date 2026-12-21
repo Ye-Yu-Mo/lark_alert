@@ -21,15 +21,19 @@ pub struct Counters {
     pub failed: AtomicU64,
     pub rate_limited: AtomicU64,
     pub deduplicated: AtomicU64,
+    pub feed_written: AtomicU64,
+    pub feed_errors: AtomicU64,
 }
 
 impl Counters {
-    pub fn snapshot(&self) -> (u64, u64, u64, u64) {
+    pub fn snapshot(&self) -> (u64, u64, u64, u64, u64, u64) {
         (
             self.sent.load(Ordering::Relaxed),
             self.failed.load(Ordering::Relaxed),
             self.rate_limited.load(Ordering::Relaxed),
             self.deduplicated.load(Ordering::Relaxed),
+            self.feed_written.load(Ordering::Relaxed),
+            self.feed_errors.load(Ordering::Relaxed),
         )
     }
 }

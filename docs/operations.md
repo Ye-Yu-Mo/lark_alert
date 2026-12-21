@@ -31,13 +31,15 @@ curl -s 127.0.0.1:18888/healthz | jq .
   "stopped": false,
   "config": {"loaded_at": "2026-12-09T09:00:00Z", "reload_ok": true},
   "queue": {"in_flight": 0, "depth": 0},
-  "counters": {"sent": 10, "failed": 1, "rate_limited": 0, "deduplicated": 2}
+  "counters": {"sent": 10, "failed": 1, "rate_limited": 0, "deduplicated": 2, "feed_written": 10, "feed_errors": 0}
 }
 ```
 
-- `config.reload_ok=false`：最近一次热更新失败，旧配置仍在用；看审计
+- `config.reload_ok=false`：最近一次热更新失败（含非法 `[feed]`），旧配置仍在用；看审计
   `config_reload_failed` 的 `error`。
 - `queue.depth` 持续 > 0：发送变慢或队列容量太小。
+- `counters.feed_errors` 增长：feed 写入失败，但发送与 HTTP 200 不受影响；stderr 有
+  `lark-alertd: feed write failed: …`。
 - `/healthz` 不受 STOP 阻断（返回 `stopped=true`），但同样受来源/鉴权约束。
 
 ## STOP（人工急停）
@@ -73,6 +75,30 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
 - 写审计失败只在 stderr 告警，不影响发送。
 - 保留 `retain_days`（默认 14）天，日切时清理更早的文件。
 
+## 告警 feed（`[feed]`）
+
+- 本仓只负责**写**：daemon 在发送成功（`outcome=sent`）后追加一行 `source=lark-alertd`；
+  直发 sender 显式调用 `lark-alert feed-emit --source <src>`。relay / triage / 分类由 infra
+  `alerts_feed.py` 只读消费（规范 [`feed.md`](./feed.md)）；**本仓不做 relay、不写分类**。
+- 默认 `enabled=false`，完全不建目录/文件；leaf 18888 alerts 实例启用，18889 report 实例
+  保持关闭（或没有 `[feed]` 段）。`feed-emit` 不受 `enabled` 门控。
+- 巡检：
+
+```bash
+curl -s 127.0.0.1:18888/healthz | jq '.counters | {feed_written, feed_errors}'
+ls -la ~/data/alerts/          # 目录 700，feed.jsonl 600，feed.jsonl.lock 600
+wc -l ~/data/alerts/feed.jsonl
+ls ~/data/alerts/feed-*.jsonl  # UTC 日切归档，保留 retain_days 天
+journalctl --user -u lark-alertd -n 100 --no-pager | grep "feed write failed"
+```
+
+- 归档命名 `feed-YYYY-MM-DD.jsonl`（活动文件按 mtime UTC 日切；当天日期由写入 `ts` 决定）；
+  `retain_days=14` 只删 `< today-14` 的匹配归档，不删活动文件、锁文件或无关文件。
+- 锁文件 `feed.jsonl.lock` 用于 `flock` 排他追加，**不要删除**；也不被清理逻辑匹配。
+- 写失败不影响发送（HTTP 仍 200 `ok:true`），只计 `feed_errors` + stderr 告警；常见原因是
+  目录不可写或 `[feed].path` 指向目录。行内容已脱敏（URL/DSN、Bearer/Basic、JWT、键值秘密、
+  长 hex）且 ≤ 2048 字节。
+
 ## 被调度器（Orca）调用
 
 - **Orca 只做调度**：按时间或事件触发 automation，执行一个脚本；脚本内部调用 `lark-alert`
@@ -82,8 +108,8 @@ jq -c 'select(.outcome != "sent")' ~/.local/state/lark-alert/audit-*.jsonl
   环境变量里保存 webhook URL / secret / Bearer token；这些值只放在本机 600 的
   `~/.config/lark-alert/config.toml`。
 - **故障边界**：调度失败先看 automation 脚本退出码与 `lark-alert` 的 exit code
-  （0/2–7，见 [`http-api.md`](./http-api.md)），再看 `/healthz`（`ok`、`stopped`、
-  `config.reload_ok`、队列）与当天审计 JSONL。daemon 不可用时 CLI 仍按「本地优先」规则
+  （0/2–8，见 [`http-api.md`](./http-api.md)，8 = `feed-emit` 写失败），再看 `/healthz`（`ok`、`stopped`、
+  `config.reload_ok`、队列、`feed_written`/`feed_errors`）与当天审计 JSONL。daemon 不可用时 CLI 仍按「本地优先」规则
   自动 `fallback=direct`（503 `stopped` 除外），Orca 侧不需要也不应该持有凭证。
 
 ## 排查表

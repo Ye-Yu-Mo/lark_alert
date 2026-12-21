@@ -42,6 +42,41 @@ pub enum Command {
     Card(CardArgs),
     /// Probe the local service health endpoint.
     Health,
+    /// Write one alert record to the local JSONL feed (no HTTP).
+    FeedEmit(FeedEmitArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct FeedEmitArgs {
+    /// Writer identity recorded as `source` (required, non-empty).
+    #[arg(long)]
+    pub source: String,
+
+    #[arg(long)]
+    pub service: Option<String>,
+
+    #[arg(long)]
+    pub node: Option<String>,
+
+    #[arg(long, value_enum)]
+    pub level: Option<LevelArg>,
+
+    #[arg(long)]
+    pub title: Option<String>,
+
+    #[arg(long)]
+    pub summary: Option<String>,
+
+    #[arg(long = "idempotency-key", value_name = "KEY")]
+    pub idempotency_key: Option<String>,
+
+    /// Feed file path (overrides `[feed].path`).
+    #[arg(long, value_name = "PATH")]
+    pub path: Option<String>,
+
+    /// Days of daily archives to keep (overrides `[feed].retain_days`).
+    #[arg(long = "retain-days", value_name = "N")]
+    pub retain_days: Option<u32>,
 }
 
 #[derive(Debug, clap::Args)]

@@ -88,6 +88,29 @@
 - 示例：新增 `examples/python_local_http.py`（标准库本地 HTTP）与
   `examples/orca_automation_notify.sh`（Orca 调度最小脚本，不含任何凭证）。
 
+### Added（M6：告警 feed / D144）
+
+- **共享 `src/feed.rs`（默认 feature 可用，规范 `docs/feed.md` `alerts-feed-v1`）**：
+  `redact` 5 趟脱敏、`normalize_for_fingerprint`、`fingerprint`（16 hex）、
+  `build_record`/`build_line`（title ≤ 200 / summary ≤ 500 字符，紧凑 JSON ≤ 2048 字节保护）、
+  `emit`（`flock` + `O_APPEND` 单次追加、UTC 日切归档 `feed-YYYY-MM-DD.jsonl`、按
+  `retain_days` 清理匹配归档、目录 700 / 文件与锁 600）、`now_ts`；不新增 crate。
+- **配置 `[feed]`**：`enabled`（默认 `false`，仅门控 daemon）、`path`（默认
+  `~/data/alerts/feed.jsonl`）、`retain_days`（默认 14，必须 ≥ 1）；严格 TOML 校验、
+  非法配置沿用旧值（热更新失败审计 `config_reload_failed`）。
+- **daemon sent-only feed**：`lark-alertd` 仅在 `outcome=sent` 后写一行 `source=lark-alertd`
+  （`/v1/card` / `/v1/text` / `/v1/raw-card` 映射见规范 §10）；写失败只 stderr +
+  `healthz.counters.feed_errors`，不改变 HTTP 200；`enabled=false` 不碰文件系统。
+- **`healthz.counters`** 追加 `feed_written` 与 `feed_errors`。
+- **CLI `lark-alert feed-emit`**：不发 HTTP、不依赖 daemon，路径/保留天数优先级
+  `--path`/`--retain-days` > 配置 > 默认；成功退出 0，写失败退出码 **8**
+  （`EXIT_FEED_FAILED`）；`--direct` 直发路径不自动写 feed。
+- **Golden fixture** `tests/fixtures/alerts_feed_golden.json`（15 类用例，与 infra
+  `alerts_feed.py` 共用）；测试 `tests/feed_test.rs`、`tests/feed_service_test.rs`、
+  `tests/feed_cli_test.rs`。
+- 文档：`docs/feed.md`、`docs/config.md`、`docs/http-api.md`、`docs/operations.md`、
+  `docs/runbook.md`、`README.md`、`deploy/config.example.toml`。
+
 ### Fixed（M5：卡片 JSON 2.0 合法化）
 
 - **修复飞书 11246 `create message content fail`**：三套模板此前声明

@@ -1,6 +1,8 @@
 # TODO-M6: 告警 feed：daemon sent-only 写入 + 共享 redact + `feed-emit` helper（D144 / infra M40 协同）
 
-> 对应 PLAN：`PLAN.md` §6 M6　状态：待实现
+> 受验 SHA：4e565179f3ef52a4fa03cbc79fbbf2b04678f7da
+
+> 对应 PLAN：`PLAN.md` §6 M6　状态：已验收
 > 程序阶段：P4　事实基准：`lark_alert@df79943`（0.3.0，M1–M5 已提交）
 > 决策引用：D144（Q-root-089..093 全 A）、D25（热更新）　前置：M5；协同：infra M40
 > 执行者：todo@lark_alert（test 先写 red）　验收：plan/main
@@ -242,27 +244,27 @@
 
 ## 3. 验收标准
 
-- [ ] `cargo test --locked --features "cli service"` 全绿；`tests/feed_test.rs` 覆盖
+- [x] `cargo test --locked --features "cli service"` 全绿；`tests/feed_test.rs` 覆盖
       `docs/feed.md` §9 全部 15 类 golden 用例，以及 redact 幂等、非法输入、`emit` 校验。
-- [ ] `cargo test --locked`（默认 feature）全绿；`cargo clippy --all-targets --locked
+- [x] `cargo test --locked`（默认 feature）全绿；`cargo clippy --all-targets --locked
       --features "cli service" -- -D warnings` 与 `cargo fmt --all -- --check` 通过。
-- [ ] daemon sent-only：成功写一行且映射符合 §10；dedup/failed/stopped/rate_limited/busy/
+- [x] daemon sent-only：成功写一行且映射符合 §10；dedup/failed/stopped/rate_limited/busy/
       invalid_request/upstream_timeout 不写；`enabled=false` 不建目录/文件。
-- [ ] 写失败不阻断：HTTP 仍 200 `ok:true`、`feed_errors` 增长、stderr 安全；成功后
+- [x] 写失败不阻断：HTTP 仍 200 `ok:true`、`feed_errors` 增长、stderr 安全；成功后
       `feed_written` 增长；`healthz.counters` 含两字段。
-- [ ] `[feed]` 严格 TOML：默认 false/`~/data/alerts/feed.jsonl`/14；未知键、`retain_days=0`、
+- [x] `[feed]` 严格 TOML：默认 false/`~/data/alerts/feed.jsonl`/14；未知键、`retain_days=0`、
       空 path、`~user/x` 拒绝；enabled/path/retain_days mtime 热更新立即生效；非法配置保留旧值 +
       `reload_ok=false`。
-- [ ] 脱敏 canary（URL/DSN/token/secret/password/api_key/webhook/signature/cookie/Bearer/Basic/
+- [x] 脱敏 canary（URL/DSN/token/secret/password/api_key/webhook/signature/cookie/Bearer/Basic/
       JWT/长 hex）在 golden 与 service 端到端均不泄露；title≤200、summary≤500 字符、
       行 ≤2048 字节；指纹按 §5（key 路径/归一化/跨 service 区分）。
-- [ ] 轮转/清理/权限：日切归档 `feed-YYYY-MM-DD.jsonl`；`retain_days=14` 只删 `< today-14`；
+- [x] 轮转/清理/权限：日切归档 `feed-YYYY-MM-DD.jsonl`；`retain_days=14` 只删 `< today-14`；
       不删活动/锁/无关文件；目录 700、文件与锁 600；锁下追加不产生半行。
-- [ ] CLI `feed-emit`：成功 0（`--json` 字段齐全）；空 source / 非法 level / retain-days 0 →
+- [x] CLI `feed-emit`：成功 0（`--json` 字段齐全）；空 source / 非法 level / retain-days 0 →
       2；写失败 → 8 且不泄露原文；路径/保留优先级正确；不发任何 HTTP 请求；`--direct` 不写 feed。
-- [ ] 文档（config/http-api/operations/runbook/README/CHANGELOG/config.example.toml）与实现一致；
+- [x] 文档（config/http-api/operations/runbook/README/CHANGELOG/config.example.toml）与实现一致；
       无新 crate 依赖、`Cargo.lock` 未改。
-- [ ] `git diff --name-only` 未超出 §0.1 影响文件；golden fixture sha256 已记录并交 plan 报 main。
+- [x] `git diff --name-only` 未超出 §0.1 影响文件；golden fixture sha256 已记录并交 plan 报 main。
 
 ## 4. 证据要求
 
@@ -297,3 +299,10 @@ evidence_run(repo="lark_alert", milestone="M6",
   （供 plan@infra 的 `alerts_feed.py` 与 `tests/fixtures/alerts_feed_golden.json` 逐字节复用）、
   部署交接要点（ops 在 leaf 18888 配置 `[feed] enabled=true`，18889 不启用）。
 - 提交经用户/main 批准；**不要 push**。
+
+## 验收记录
+
+- 2026-12-21T04:23:10.401Z **通过** by plan — head 4e565179 (dirty)
+  - 依据: cargo fmt --all -- --check (exit 0)
+  - 说明: verify E6–E9 全绿；tests/fixture sha256 与 red handoff 一致；golden 40/40 独立复核一致；docs/feed.md 规范、sent-only/失败不阻断/热更新保留旧值/轮转权限/CLI 退出码 8 均覆盖；无新 crate。
+

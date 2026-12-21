@@ -23,6 +23,7 @@ use crate::api::{
 };
 use crate::config::{Config, LoadedConfig};
 use crate::error::LarkAlertError;
+use crate::feed::{self, FeedInput};
 use crate::templates::{render_card, render_text};
 
 use super::audit::AuditEntry;
@@ -135,7 +136,8 @@ async fn health(
         return error_response(&request_id, error);
     }
 
-    let (sent, failed, rate_limited, deduplicated) = state.counters.snapshot();
+    let (sent, failed, rate_limited, deduplicated, feed_written, feed_errors) =
+        state.counters.snapshot();
     let body = HealthResponse {
         ok: true,
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -154,6 +156,8 @@ async fn health(
             failed,
             rate_limited,
             deduplicated,
+            feed_written,
+            feed_errors,
         },
     };
     respond(
@@ -214,6 +218,8 @@ struct Prepared {
     node: Option<String>,
     level: Option<String>,
     idempotency_key: Option<String>,
+    feed_title: String,
+    feed_summary: String,
 }
 
 async fn handle_send(
@@ -499,6 +505,42 @@ async fn handle_send(
             entry.latency_ms = Some(stats.elapsed_ms);
             state.audit.record(&config, &entry);
 
+            if config.feed.enabled {
+                let outcome = config
+                    .feed_path()
+                    .map_err(|error| error.to_string())
+                    .and_then(|path| {
+                        let input = FeedInput {
+                            ts: feed::now_ts(),
+                            source: "lark-alertd".to_string(),
+                            service: prepared.service.clone(),
+                            node: prepared.node.clone(),
+                            level: prepared.level.clone(),
+                            idempotency_key: prepared.idempotency_key.clone(),
+                            title: prepared.feed_title.clone(),
+                            summary: prepared.feed_summary.clone(),
+                        };
+                        feed::emit(&path, config.feed.retain_days, &input)
+                            .map(|_| ())
+                            .map_err(|error| error.to_string())
+                    });
+                match outcome {
+                    Ok(()) => {
+                        state
+                            .counters
+                            .feed_written
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    Err(error) => {
+                        state
+                            .counters
+                            .feed_errors
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        eprintln!("lark-alertd: feed write failed: {error}");
+                    }
+                }
+            }
+
             let mut body = ApiResponse::success(request_id.clone(), prepared.template);
             body.deduplicated = Some(false);
             respond(
@@ -543,19 +585,44 @@ fn prepare(bytes: &[u8], endpoint: Endpoint) -> Result<Prepared, ApiError> {
         Endpoint::Card => {
             let request = parse_json::<CardRequest>(bytes)?;
             let payload = render_card(&request)?;
+            let template = request.template.as_str();
             let fields = request.fields;
+            let markdown = fields.markdown.clone().unwrap_or_default();
+            let feed_title = fields
+                .title
+                .as_deref()
+                .filter(|title| !title.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| template.to_string());
+            let feed_summary = fields
+                .summary
+                .as_deref()
+                .filter(|summary| !summary.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or(markdown);
             Ok(Prepared {
-                template: request.template.as_str(),
+                template,
                 payload,
                 service: fields.service,
                 node: fields.node,
                 level: Some(fields.level.unwrap_or_default().as_str().to_string()),
                 idempotency_key: request.idempotency_key,
+                feed_title,
+                feed_summary,
             })
         }
         Endpoint::Text => {
             let request = parse_json::<TextRequest>(bytes)?;
             let payload = render_text(&request)?;
+            let feed_title = request
+                .text
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .unwrap_or("text")
+                .to_string();
+            let feed_summary = request.text.clone();
             Ok(Prepared {
                 template: "text",
                 payload,
@@ -563,12 +630,28 @@ fn prepare(bytes: &[u8], endpoint: Endpoint) -> Result<Prepared, ApiError> {
                 node: request.node,
                 level: Some(request.level.unwrap_or(Level::Info).as_str().to_string()),
                 idempotency_key: request.idempotency_key,
+                feed_title,
+                feed_summary,
             })
         }
         Endpoint::RawCard => {
             let request = parse_json::<RawCardRequest>(bytes)?;
             request.validate()?;
             validate_raw_card(&request.card)?;
+            let feed_title = request
+                .card
+                .pointer("/header/title/content")
+                .and_then(Value::as_str)
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or("raw-card")
+                .to_string();
+            let feed_summary = request
+                .card
+                .pointer("/header/subtitle/content")
+                .and_then(Value::as_str)
+                .filter(|summary| !summary.trim().is_empty())
+                .unwrap_or("")
+                .to_string();
             Ok(Prepared {
                 template: "raw",
                 payload: json!({"msg_type": "interactive", "card": request.card}),
@@ -576,6 +659,8 @@ fn prepare(bytes: &[u8], endpoint: Endpoint) -> Result<Prepared, ApiError> {
                 node: None,
                 level: None,
                 idempotency_key: request.idempotency_key,
+                feed_title,
+                feed_summary,
             })
         }
     }

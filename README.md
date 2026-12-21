@@ -190,6 +190,11 @@ cargo build --features cli --bin lark-alert
   --service market_data --node leaf --level error \
   --title "A股日更失败" --markdown "**授权失败**" \
   --field host=10.0.0.1 --mention ou_xxx
+
+# 直发 sender 在 webhook 发送成功后写共享告警 feed（不发 HTTP；失败可忽略）
+./target/debug/lark-alert feed-emit --source market-data-notify \
+  --service market-data --node leaf --level error \
+  --title "日更失败" --summary "授权过期" || true
 ```
 
 - 默认先 POST 本地服务 `http://127.0.0.1:18888`；服务不可达、429 或 5xx 时，如果配置里有
@@ -205,7 +210,8 @@ secret = ""
 ```
 
 模板与字段见 [`docs/templates.md`](docs/templates.md)，完整配置见
-[`docs/config.md`](docs/config.md)。
+[`docs/config.md`](docs/config.md)，告警 feed（`alerts-feed-v1`）规范见
+[`docs/feed.md`](docs/feed.md)。
 
 ## 本地服务 `lark-alertd`（feature `service`）
 
@@ -290,6 +296,7 @@ uv run pytest -q
 - [HTTP 契约 `lark-alert-http-v1`](./docs/http-api.md)
 - [卡片模板与样例](./docs/templates.md)
 - [配置文件与权限](./docs/config.md)
+- [告警 feed `alerts-feed-v1`](./docs/feed.md)
 - [服务运维手册](./docs/operations.md)
 - [部署与升级](./docs/deploy.md)
 - [Runbook（故障/急停/回滚）](./docs/runbook.md)

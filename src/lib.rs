@@ -3,6 +3,7 @@ pub mod client;
 #[cfg(any(feature = "cli", feature = "service"))]
 pub mod config;
 pub mod error;
+pub mod feed;
 pub mod models;
 pub mod sign;
 pub mod templates;
@@ -23,7 +24,8 @@ pub use api::{
 pub use client::{LarkAlert, LarkAlertBuilder, SendStats};
 #[cfg(any(feature = "cli", feature = "service"))]
 pub use config::{
-    AuditConfig, Config, ConfigError, DedupConfig, DurConfig, LoadedConfig, RateLimitConfig, Token,
+    AuditConfig, Config, ConfigError, DedupConfig, DurConfig, FeedConfig, LoadedConfig,
+    RateLimitConfig, Token,
 };
 pub use error::LarkAlertError;
 pub use models::{
