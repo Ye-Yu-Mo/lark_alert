@@ -310,6 +310,14 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 - **部署交接（不是 todo 执行）**：验收+提交后由 plan 报 main；infra M40 O2 由 ops 走
   `ops_request → 批准 → ops_apply` 在 leaf 18888 配置 `[feed] enabled=true,
   path=~/data/alerts/feed.jsonl, retain_days=14`，18889 不启用。
+- **交付记录（2026-12-21）**：状态 **merged / committed**。立项 docs 提交 `4e565179`；
+  TDD red E1 → green E2–E5 → verify E6–E9 全 exit 0（`cargo test --locked --features
+  "cli service"`、`cargo test --locked`、clippy `-D warnings`、fmt）；lane
+  `lark_alert-M6-0f00c2` 实现提交 `6dbbec18`（`feat(M6)`，22 文件），main 合并 **`f91d07b9`**
+  到 canonical 并释放 lane。Golden fixture `tests/fixtures/alerts_feed_golden.json`
+  sha256 `eb04d117a131eaf208771c9fa25a5ca6848181918c4f933110e484bafcaef27b`（40 条 / §9 15 类）
+  已交 main 转 plan@infra 逐字节复用；规范 `docs/feed.md`（`alerts-feed-v1`）。部署待 infra M40
+  落地后由 ops 走 `ops_request → 批准 → ops_apply`（leaf 18888 `[feed] enabled=true`，18889 不启用）。
 
 ## 7. 接口契约（`lark-alert-http-v1`，草案）
 
