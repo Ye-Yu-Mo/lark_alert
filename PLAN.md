@@ -72,6 +72,7 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
 | M3 | 部署单元与跨机启用 | systemd/launchd 单元、安装/冒烟脚本、runbook、回滚；LAN + token 启用；每台本机自启 | 单元文件 lint + 本机冒烟 + 回滚演练记录；部署交接 ops | M2、ops@infra |
 | M4 | 文档更新与调用顺序收口 | 只改文档/示例：README 快速开始、本地优先调用顺序、Orca automation 集成、部署/故障/审计说明、CHANGELOG | 文档一致性检查 + 示例语法检查；代码与 HTTP 契约零改动 | M3 |
 | M5 | 修复飞书 11246：卡片 JSON 2.0 合法化 | 去掉 v2 不支持的 `config.wide_screen_mode` 与 `note` 标签，脚注/mention 改 v2 `markdown` notation；raw-card 白名单同步；补 schema 回归与 11246 mock 测试 | 三模板 JSON 通过 v2 合法性断言；`cargo test/clippy/fmt` 全绿；leaf 部署后 healthz `sent` 增长 | M4 |
+| M6 | 告警 feed：daemon sent-only 写入 + 共享 redact + `feed-emit` helper（D144 / infra M40 协同） | `lark-alertd` 发送成功后按 `alerts-feed-v1` 追加 `~/data/alerts/feed.jsonl`（脱敏/指纹/≤2048B/flock 14 天轮转/`[feed]` 热更新/写失败不阻断）；共享 `redact`/fingerprint 模块；`lark-alert feed-emit` 库+CLI 供直发 sender 复用；与 infra `alerts_feed.py` 同一 golden fixture | golden fixture 全绿 + daemon sent-only/热更新/失败不阻断/轮转/权限测试 + `cargo test/clippy/fmt` 全绿；不部署不 push | D144、infra M40 |
 
 ## 6. 里程碑详情
 
@@ -252,6 +253,64 @@ Python 脚本和常驻服务都能用同一种稳定方式发飞书卡片：
   显示 v2 卡片，无新增影响。回滚 = 回退提交并让 ops 重部署上一版二进制；生产方 CLI 直发
   不受影响。
 
+### M6 — 告警 feed：daemon sent-only 写入 + 共享 redact + `feed-emit` helper（D144 / infra M40 协同）
+
+- **背景**：伞仓 D144（2026-12-21，Q-root-089..093 全 A）决定由 infra M40 主责「告警 →
+  main/triage 自动化」，其中 leaf `lark-alertd`（18888）需在发送成功后写统一 feed
+  `~/data/alerts/feed.jsonl`，直发 webhook 的少量 sender 用同一 helper 写同一 feed；
+  plan@infra 只读核对：当前 lark-alertd 无 feed 写入、lark_alert 无导出 redact、无 feed helper。
+  **规范全文见 `docs/feed.md`（`alerts-feed-v1`）**，本段只记目标与验收。
+- **目标**：
+  1. **共享模块 `src/feed.rs`（默认 feature 可用，不新增 crate 依赖）**：`redact`（URL / Bearer·Basic /
+     JWT / 键值秘密 / 长 hex，幂等）、`normalize_for_fingerprint` + `fingerprint`（16 hex）、
+     `build_line`/`build_record`（schema `1`：`ts/level/service/node/source/idempotency_key/
+     title/summary/fingerprint`；title≤200、summary≤500 字符；紧凑 JSON ≤2048 字节）、
+     `emit`（`flock` 排他锁 + `O_APPEND` 单次写 + UTC 日切归档 `feed-YYYY-MM-DD.jsonl` +
+     清理 >retain_days 归档；目录 700、文件/锁 600）、`now_ts()`。
+  2. **daemon 接线**：`[feed] enabled(默认 false)/path(默认 ~/data/alerts/feed.jsonl)/
+     retain_days(默认 14)` 严格 TOML、随现有机制热更新（失败保留旧值）；仅 `outcome=sent`
+     后写一行（`source=lark-alertd`），dedup/busy/rate_limited/失败/超时不写；写失败只
+     stderr + `healthz.counters.feed_errors`，不改变 200 响应；成功记 `feed_written`；映射表见
+     `docs/feed.md` §10。`enabled=false` 时完全不碰文件系统；18888 启用、18889 report 不启用
+     由配置决定（代码不按端口分支）。
+  3. **`feed-emit` CLI 与库 helper**：`lark-alert feed-emit --source …`（不发 HTTP、不依赖 daemon，
+     路径 `--path` > 配置 `[feed].path` > 默认，`retain_days` 同理，不受 `enabled` 门控）；
+     写失败退出码 8；供 market_data notify / exmon 等直发 sender 复用同一 schema/redact/轮转。
+     `lark-alert --direct` 不自动写 feed。
+  4. **Golden fixture**：`tests/fixtures/alerts_feed_golden.json`（§9 必含用例），Rust 测试与
+     infra `scripts/reporting/alerts_feed.py` 测试共用同一份（main 转发 plan@infra 逐字节复制并
+     记录 sha256）。Python 绑定本轮可不做（非目标，后续需要再加）。
+  5. **文档**：`docs/feed.md`（规范，plan 已写）、`docs/config.md`（`[feed]` 字段表）、
+     `docs/http-api.md`（healthz 计数追加）、`docs/operations.md` / `docs/runbook.md`（feed 巡检/
+     排障）、`deploy/config.example.toml`、`README.md`、`CHANGELOG.md`（0.3.0 未发布 Added）。
+- **非目标**：不做 relay/expected 分类/Orca automation（infra M40）；不改告警内容、路由、模板、
+  既有 HTTP 请求字段与已有错误码；不改 `lark-alert text/card/health` 行为与既有退出码；不写
+  Python 绑定；不部署、不 push、不打 tag；不改 leaf 配置（ops 在 M6 验收后按 infra O2 配置）。
+- **验收标准（可执行）**：
+  - [ ] `cargo test --locked --features "cli service"` 全绿；新增 feed golden/daemon/CLI 测试覆盖
+        `docs/feed.md` §9 全部 15 类用例；`cargo test --locked`（默认 feature）全绿。
+  - [ ] `cargo clippy --all-targets --locked --features "cli service" -- -D warnings` 与
+        `cargo fmt --all -- --check` 通过。
+  - [ ] daemon：sent 写一行、dedup/failed/stopped/rate_limited/busy/invalid 不写；`enabled=false`
+        不建目录不建文件；写失败（如 path 指向目录/不可写）仍返回 200 且 `feed_errors` 增长；
+        热更新 enabled/path/retain_days 生效、非法配置保留旧值并 `reload_ok=false`；
+        feed 行脱敏 canary 全通过且 ≤2048 字节；健康检查计数正确。
+  - [ ] 轮转/清理：UTC 日切归档名为 `feed-<file_day>.jsonl`，`retain_days=14` 只删
+        `< today-14` 的归档，不动活动文件/锁/无关文件；文件 600、目录 700；并发/锁下不截断行。
+  - [ ] CLI `feed-emit`：写成功 0 + `--json` 字段；空 source / 非法 level / retain-days 0 → 2；
+        写失败 → 8；配置 path/retain_days 与 `--path` 优先级符合规范；不触发任何 HTTP 请求。
+  - [ ] golden fixture 已生成并由 plan 把路径与 sha256 报 main（供 infra 侧逐字节复用）。
+  - [ ] `git diff --name-only` 未超出 TODO-M6 §0.1 影响文件（PLAN.md/TODO-M6.md/docs/feed.md 由 plan 提交）。
+- **证据要求**：`cargo test --locked --features "cli service"`、`cargo test --locked`、
+  `cargo clippy --all-targets --locked --features "cli service" -- -D warnings`、
+  `cargo fmt --all -- --check` 的 evidence_run 输出；golden fixture sha256；`git diff --stat`。
+- **风险 / 回滚**：默认 `[feed].enabled=false`，未配置的实例行为完全不变；feed 写失败绝不
+  影响发送；新增 `healthz.counters` 两个字段为向后兼容追加；CLI 新增子命令与退出码 8 不影响
+  既有命令。回滚 = 回退提交并由 ops 重部署上一版二进制；已写 feed 文件不参与发送主链路。
+- **部署交接（不是 todo 执行）**：验收+提交后由 plan 报 main；infra M40 O2 由 ops 走
+  `ops_request → 批准 → ops_apply` 在 leaf 18888 配置 `[feed] enabled=true,
+  path=~/data/alerts/feed.jsonl, retain_days=14`，18889 不启用。
+
 ## 7. 接口契约（`lark-alert-http-v1`，草案）
 
 > M1 冻结后写入 `docs/http-api.md`；M2 实现必须与此一致，改契约需 plan 更新 PLAN 并通知 main。
@@ -385,17 +444,22 @@ lark-alert card --template alert --service market_data --node leaf --level error
   [--idempotency-key ...] [--endpoint ...] [--config ...] [--direct] [--no-fallback] [--json]
 
 lark-alert health [--endpoint ...] [--json]
+
+lark-alert feed-emit --source SRC [--service S] [--node N] [--level L] \
+  [--title T] [--summary S] [--idempotency-key K] [--path P] [--retain-days N] \
+  [--config ...] [--json]
 ```
 
 | 退出码 | 含义 |
 |---|---|
-| 0 | 已发送（`mode=http` 或 `mode=direct`） |
+| 0 | 已发送（`mode=http` 或 `mode=direct`）；或 `feed-emit` 写入成功 |
 | 2 | 用法/参数错误 |
 | 3 | 请求校验失败 |
 | 4 | 鉴权失败 |
 | 5 | 限频（服务端 429） |
 | 6 | 发送失败（含 `--no-fallback` 时服务不可达） |
 | 7 | 服务处于 STOP |
+| 8 | `feed-emit` 写 feed 失败（M6 新增；不影响已发送告警） |
 
 - 默认 `--endpoint http://127.0.0.1:18888`；连接失败、429、5xx 时，若配置里有 webhook 且未
   `--no-fallback`，则直发并 stderr 打印 `fallback=direct`。
@@ -437,6 +501,11 @@ content_window_secs = 0          # 0 = 关闭内容指纹去重
 [audit]
 dir = "~/.local/state/lark-alert"
 include_content = false
+retain_days = 14
+
+[feed]                           # M6 新增；规范 docs/feed.md
+enabled = false                  # 默认 false；只有 18888 alerts 实例在 leaf 启用
+path = "~/data/alerts/feed.jsonl"
 retain_days = 14
 ```
 
